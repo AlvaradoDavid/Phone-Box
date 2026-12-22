@@ -38,9 +38,10 @@ acepta actualizaciones de la app firmadas con la misma clave.
 Si Windows tiene **Smart App Control** activado, no deja ejecutar el agente compilado. Tampoco deja ejecutar el
 agente oficial, porque ninguno está firmado por una autoridad reconocida. No lo desactives. Las salidas son:
 
-1. **Firmar el agente** con un certificado de firma de código de una autoridad reconocida. Un certificado
-   autofirmado no sirve. Las opciones son comprar uno o pedir la firma gratuita de SignPath Foundation, que exige
-   publicar el proyecto como código abierto.
+1. **Firmar el agente** con un certificado de firma de código de una autoridad reconocida por Windows. Un certificado
+   autofirmado no sirve. La firma gratuita de SignPath Foundation no está disponible para esta versión: sus
+   [condiciones](https://signpath.org/terms) solo permiten firmar un fork si el proyecto original publica versiones
+   firmadas, y PhoneBox todavía no lo hace.
 2. **Ejecutar el agente en otra computadora** sin Smart App Control (Linux, macOS o Windows sin esa protección). La
    tablet mostrará los datos de esa máquina.
 
