@@ -759,7 +759,6 @@ class MainActivity : Activity(), SensorEventListener {
 
     override fun onResume() {
         super.onResume()
-        ClipboardService.sync(applicationContext) // Phone bridge: starts, stops or reconnects it to match the switch
         if (!hasWeb) return
         resumed = true
         if (standbyMode != "off") {
@@ -773,12 +772,6 @@ class MainActivity : Activity(), SensorEventListener {
         web.evaluateJavascript("window.onAppPause && window.onAppPause(false)", null) // the panel catches up at once
         link.searchesAutomatically = true // the automatic Wi-Fi search runs from here only, while the panel is on screen
         stream.start()
-        // the phone's own music for the Now playing widget: told about every change while the panel is on screen, and
-        // handed what is playing now (the page also asks once when it starts)
-        PhoneMediaMonitor.onChange = { json -> pushPhoneMedia(json) }
-        // always, whatever the switch says: turning it off on the Phone bridge screen (this activity paused, so no onChange) published
-        // "null" to nobody, and the panel would keep showing the song. The page ignores a null after a null, so it costs no redraw.
-        pushPhoneMedia(if (BridgePrefs.phoneMediaEnabled(applicationContext)) PhoneMediaMonitor.current() else "null")
         hideSystemUi()
         sensors?.getDefaultSensor(Sensor.TYPE_LIGHT)?.let { sensors?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
         sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.let { sensors?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
@@ -790,15 +783,9 @@ class MainActivity : Activity(), SensorEventListener {
             dictation.onPermission(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
     }
 
-    private fun pushPhoneMedia(json: String) {
-        if (destroyed || !hasWeb) return
-        web.evaluateJavascript("window.onPhoneMedia && window.onPhoneMedia(${JSONObject.quote(json)})", null)
-    }
-
     override fun onPause() {
         resumed = false
         link.searchesAutomatically = false
-        PhoneMediaMonitor.onChange = null
         dictation.cancel(0) // the microphone is never left open behind another app or a dark screen
         sensors?.unregisterListener(this)
         stream.stop()
@@ -813,7 +800,6 @@ class MainActivity : Activity(), SensorEventListener {
     override fun onDestroy() {
         destroyed = true
         resumed = false
-        PhoneMediaMonitor.onChange = null
         standbyDestroyed = true
         standbyHandler.removeCallbacks(standbyTick)
         standbyPowerReceiver?.let { runCatching { unregisterReceiver(it) } }
@@ -936,35 +922,31 @@ class MainActivity : Activity(), SensorEventListener {
     inner class Bridge {
         private fun ok(key: String) = key == bridgeKey
 
-        /** The phone's-music calls do nothing while its switch is off, keyed or not. */
-        private fun phoneMediaOn() = BridgePrefs.phoneMediaEnabled(applicationContext)
+        /*
+         * PhoneBox Seguro: the phone's own music (Notification access) and the rest of the phone bridge are gone. The
+         * calls stay, answering "nothing", so a panel page that asks for them keeps working.
+         */
+        @JavascriptInterface
+        fun phoneMedia(key: String): String = "null"
+
+        @JavascriptInterface
+        fun phoneMediaArt(key: String, id: Int): String = ""
+
+        @JavascriptInterface
+        fun phoneAudio(key: String): String = "null"
+
+        @JavascriptInterface
+        fun phoneVolume(key: String, percent: Int): Boolean = false
+
+        @JavascriptInterface
+        fun phoneMute(key: String): Boolean = false
+
+        @JavascriptInterface
+        fun phoneMediaControl(key: String, action: String, ms: Double): Boolean = false
 
         private val validTrackpadTypes = setOf("move", "click", "rightClick", "mousedown", "mouseup", "scroll", "hscroll") +
             // multi-finger gestures: three or four fingers swiping, four or five spreading or pinching (the agent follows the Mac's settings)
             listOf("swipe3up", "swipe3down", "swipe3left", "swipe3right", "swipe4up", "swipe4down", "swipe4left", "swipe4right", "spread", "pinch")
-
-        /** The song the phone itself plays, as the Now playing widget's media object, or "null" (see [PhoneMediaMonitor]). */
-        @JavascriptInterface
-        fun phoneMedia(key: String): String = if (ok(key) && phoneMediaOn()) PhoneMediaMonitor.current() else "null"
-
-        /** The cover picture of that song as a data URL, or "". */
-        @JavascriptInterface
-        fun phoneMediaArt(key: String, id: Int): String = if (ok(key) && phoneMediaOn()) PhoneMediaMonitor.art(id) else ""
-
-        /** The phone's media volume and mute as the agent's audio state ("null" when it cannot be read). */
-        @JavascriptInterface
-        fun phoneAudio(key: String): String = if (ok(key) && phoneMediaOn()) PhoneMediaMonitor.audioJson(applicationContext) else "null"
-
-        @JavascriptInterface
-        fun phoneVolume(key: String, percent: Int): Boolean = ok(key) && phoneMediaOn() && PhoneMediaMonitor.setVolume(applicationContext, percent)
-
-        @JavascriptInterface
-        fun phoneMute(key: String): Boolean = ok(key) && phoneMediaOn() && PhoneMediaMonitor.toggleMute(applicationContext)
-
-        /** A button of the Now playing widget pressed while the phone's song is shown: playpause, next, prev or seek (to [ms]). */
-        @JavascriptInterface
-        fun phoneMediaControl(key: String, action: String, ms: Double): Boolean =
-            ok(key) && phoneMediaOn() && PhoneMediaMonitor.control(action, if (ms.isFinite()) ms.toLong() else 0L)
 
         @JavascriptInterface
         fun trackpad(key: String, type: String, dx: Float, dy: Float, delta: Float) {
@@ -1080,12 +1062,9 @@ class MainActivity : Activity(), SensorEventListener {
             .put("proximity", sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY) != null)
             .toString()
 
-        /** The panel's overview button: opens the phone's own Phone bridge screen. */
+        /** PhoneBox Seguro has no Phone bridge screen: the panel's overview button does nothing. */
         @JavascriptInterface
-        fun openBridge(key: String) {
-            if (!ok(key)) return
-            runOnUiThread { startActivity(Intent(this@MainActivity, BridgeActivity::class.java)) }
-        }
+        fun openBridge(key: String) {}
 
         /**
          * A row of the GitHub widget: opens that pull request in the phone's GitHub app, or its browser without one.
@@ -1132,8 +1111,7 @@ class MainActivity : Activity(), SensorEventListener {
         /** Switches to another paired computer and reloads the panel from it. */
         @JavascriptInterface
         fun selectPc(key: String, id: String) {
-            if (!ok(key) || !PhoneNotificationListener.changeComputer { link.select(id) }) return
-            bridgeFollowsComputer()
+            if (!ok(key) || !link.select(id)) return
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 stream.stop(); if (resumed) stream.start(); if (hasWeb) web.reload()
@@ -1143,16 +1121,7 @@ class MainActivity : Activity(), SensorEventListener {
         @JavascriptInterface
         fun forgetPc(key: String, id: String) {
             if (!ok(key)) return
-            PhoneNotificationListener.changeComputer { link.forget(id); true }
-            bridgeFollowsComputer()
-        }
-
-        /**
-         * The phone bridge keeps links of its own (the clipboard service's stream, the notification listener's cached Mac
-         * switch): they would stay with the old computer, even a forgotten one, until the service restarted.
-         */
-        private fun bridgeFollowsComputer() {
-            ClipboardService.sync(applicationContext) // restarts the stream with a new link when the clipboard switch is on
+            link.forget(id)
         }
 
         /** True when the Wake button can work: the active computer's MACs are known and the phone is on a local network. */

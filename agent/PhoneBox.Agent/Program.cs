@@ -30,7 +30,10 @@ try { firstInstance = single.WaitOne(waitMs); }
 catch (AbandonedMutexException) { firstInstance = true; }
 if (!firstInstance)
 {
-    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo($"http://127.0.0.1:{Port}/") { UseShellExecute = true }); } catch { }
+    // PhoneBox Seguro: the running agent hands out a one-time settings link for the local key (see LocalAuth)
+    var otherConfigDir = Path.GetDirectoryName(Path.GetFullPath(args.SkipWhile(a => a != "--config").Skip(1).FirstOrDefault() ?? AppPaths.ConfigPath)) ?? AppPaths.ConfigDir;
+    var link = LocalAuth.LinkFromRunningAgent(Port, LocalAuth.KeyFile(otherConfigDir));
+    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link) { UseShellExecute = true }); } catch { }
     return;
 }
 
@@ -40,6 +43,8 @@ if (!args.Contains("--config")) AppPaths.EnsureConfig();
 var configPath = Path.GetFullPath(args.SkipWhile(a => a != "--config").Skip(1).FirstOrDefault() ?? AppPaths.ConfigPath);
 var configDir = Path.GetDirectoryName(configPath) ?? AppPaths.ConfigDir;
 AppPaths.RestrictConfig(configPath);
+// PhoneBox Seguro: the key the local port asks for, kept in local-key.txt next to config.json
+var localAuth = new LocalAuth(configDir);
 var configStore = new ConfigStore(configPath);
 configStore.PersistGenerated(); // keep the Wi-Fi token stable across restarts
 var lanCfg = configStore.Get().Lan;
@@ -77,6 +82,7 @@ builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamin
 builder.Services.AddSingleton(configStore);
 builder.Services.AddSingleton(endpoint);
 builder.Services.AddSingleton(usb);
+builder.Services.AddSingleton(localAuth);
 builder.Services.AddSingleton<AudioControl>();
 builder.Services.AddSingleton<AppCatalog>();
 builder.Services.AddSingleton(_ => new ShortcutIconUploads(Path.Combine(configDir, "icons")));
@@ -313,10 +319,14 @@ app.MapGet("/api/latency", () => Results.Json(timings.Summary()));
 var gate = new RequestGate(Port, SameOrigins, usb, activeLanPort, configStore,
     ctx => ctx.Request.Method == "GET" && ctx.Request.Path == "/api/controls/spotify/callback"
         && app.Services.GetRequiredService<SpotifyControl>().HasPendingState(ctx.Request.Query["state"]),
-    app.Logger);
+    app.Logger, localAuth);
 app.UseWebSockets();
 app.UseRouting();
 app.Use(gate.InvokeAsync);
+
+// PhoneBox Seguro: the browser's way in to the local port (see LocalAuth). A one-time link from the tray, or the key
+// pasted on the page the port shows without it, leaves an HttpOnly cookie; scripts send the key in a header instead.
+LocalAuth.Map(app);
 
 app.Map("/api/trackpad", TrackpadHandler.HandleEndpoint);
 
@@ -354,7 +364,6 @@ app.MapPost("/api/pair/start", (ConfigStore cfg, PairingCodes codes) =>
     var hosts = Lan.Addresses();
     var fingerprint = Lan.Fingerprint(lanCert);
     var link = PairingCodes.Link(Environment.MachineName, fingerprint, lanCfg.Port, hosts, code);
-    var apk = $"https://github.com/ersinkoc/phonebox/releases/download/v{AppPaths.Version}/PhoneBox-{AppPaths.Version}.apk";
     return Results.Json(new
     {
         enabled = true,
@@ -367,8 +376,6 @@ app.MapPost("/api/pair/start", (ConfigStore cfg, PairingCodes codes) =>
         check = PairingCodes.Check(fingerprint),
         link,
         qr = PairingCodes.Svg(link),
-        app = apk,
-        appQr = PairingCodes.Svg(apk),
     });
 });
 app.MapPost("/api/pair/cancel", (long attempt, PairingCodes codes) => { codes.Cancel(attempt); return Results.Ok(); });

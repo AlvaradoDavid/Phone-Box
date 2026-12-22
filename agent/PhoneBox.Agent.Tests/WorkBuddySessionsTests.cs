@@ -181,6 +181,8 @@ public sealed class WorkBuddySessionsTests : IDisposable
     [Fact]
     public async Task WorkBuddyApprovalsDefaultOffEvenWhenClaudeApprovalsAreOn()
     {
+        // PhoneBox Seguro: Claude Code's phone approvals are off by default, so the test turns them on itself
+        File.WriteAllText(Path.Combine(_home, "config.json"), """{"claude":{"phoneApprovals":true}}""");
         var store = new ConfigStore(Path.Combine(_home, "config.json"));
         Assert.True(store.Get().Claude.PhoneApprovals);
         Assert.False(store.Get().WorkBuddy.PhoneApprovals);

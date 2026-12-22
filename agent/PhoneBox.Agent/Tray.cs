@@ -9,7 +9,8 @@ namespace PhoneBox.Agent;
 /// <summary>System tray icon: status, settings, logs, start with Windows, quit.</summary>
 public sealed class Tray : IHostedService
 {
-    private readonly string SettingsUrl;
+    private readonly int _port;
+    private readonly LocalAuth _auth;
 
     private readonly IHostApplicationLifetime _life;
     private readonly AdbReverse _adb;
@@ -20,9 +21,10 @@ public sealed class Tray : IHostedService
     private Control? _invoker;
     private NotifyIcon? _icon;
 
-    public Tray(IHostApplicationLifetime life, AdbReverse adb, AgentEndpoint endpoint, ConfigStore config)
+    public Tray(IHostApplicationLifetime life, AdbReverse adb, AgentEndpoint endpoint, ConfigStore config, LocalAuth auth)
     {
-        SettingsUrl = endpoint.SettingsUrl;
+        _port = endpoint.Port;
+        _auth = auth;
         _life = life;
         _adb = adb;
         _config = config;
@@ -86,7 +88,7 @@ public sealed class Tray : IHostedService
         menu.Items.Add(new ToolStripMenuItem($"PhoneBox {AppPaths.Version}") { Enabled = false });
         menu.Items.Add(status);
         menu.Items.Add(new ToolStripSeparator());
-        var settings = new ToolStripMenuItem("", null, (_, _) => OpenUrl(SettingsUrl)) { Font = new Font(menu.Font, FontStyle.Bold) };
+        var settings = new ToolStripMenuItem("", null, (_, _) => OpenUrl(SettingsLink())) { Font = new Font(menu.Font, FontStyle.Bold) };
         menu.Items.Add(settings);
         // cancelled while Windows is ending the session (no adb is started then, for at most a minute): nothing to show
         var openPanel = menu.Items.Add("", null, async (_, _) => { try { await _adb.OpenPanelAsync(); } catch (OperationCanceledException) { } });
@@ -121,7 +123,7 @@ public sealed class Tray : IHostedService
             ContextMenuStrip = menu,
             Visible = true,
         };
-        _icon.DoubleClick += (_, _) => OpenUrl(SettingsUrl);
+        _icon.DoubleClick += (_, _) => OpenUrl(SettingsLink());
         _adb.StateChanged += () =>
         {
             try { host.BeginInvoke(() => _icon.Text = Tooltip(UiCulture())); } catch { }
@@ -131,6 +133,9 @@ public sealed class Tray : IHostedService
         _icon.Visible = false;
         _icon.Dispose();
     }
+
+    /// <summary>PhoneBox Seguro: a one-time link that leaves the browser with the local key (see LocalAuth).</summary>
+    private string SettingsLink() => _auth.SettingsLink(_port);
 
     private static void OpenUrl(string url)
     {

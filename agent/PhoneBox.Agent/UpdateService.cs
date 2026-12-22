@@ -39,6 +39,20 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// <summary>Android app version reported by the Android client.</summary>
     public static volatile string? AppVersion;
 
+    /// <summary>
+    /// PhoneBox Seguro: this build never asks GitHub for releases and never installs one. Upstream's releases are built
+    /// and signed by someone else and would replace this audited build (the agent in place, the phone app over adb without
+    /// a prompt); a new version is built from source instead (scripts/seguro/build.ps1). Only the upstream tests turn the
+    /// old network path back on, against a fake HTTP handler.
+    /// </summary>
+    internal bool AllowNetworkUpdates { get; init; }
+
+    internal const string DisabledMessage =
+        "PhoneBox Seguro no se actualiza solo. Para actualizar, compila una versión nueva desde el código (scripts\\seguro\\build.ps1).";
+
+    /// <summary>The phone app built next to this agent (scripts/seguro/build.ps1 copies it here).</summary>
+    internal static string LocalApkPath => Path.Combine(AppContext.BaseDirectory, "PhoneBox.apk");
+
     public static bool RunningInstalled => SameFolder(AppContext.BaseDirectory, InstallDir);
 
     /// <summary>The PhoneBox.app this agent runs from (macOS disk image installs), else null.</summary>
@@ -100,6 +114,12 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         CleanupOldFiles();
         if (RunningInBundle) CleanupBundleLeftovers(BundleDir(AppContext.BaseDirectory)!);
         if (RunningInstalled) RemoveFrameworkDependentLeftovers(InstallDir, SingleFile);
+        if (!AllowNetworkUpdates)
+        {
+            _error = DisabledMessage;
+            log.LogInformation("updates: off in this build; nothing is checked or downloaded");
+            return;
+        }
         await Task.Delay(TimeSpan.FromSeconds(20), ct);
         var nextCheck = DateTime.MinValue;
         while (!ct.IsCancellationRequested)
@@ -117,6 +137,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
 
     public async Task CheckAsync(CancellationToken ct = default)
     {
+        if (!AllowNetworkUpdates) { _error = DisabledMessage; return; }
         await _gate.WaitAsync(ct);
         try { await CheckCoreAsync(ct); }
         finally { _gate.Release(); }
@@ -151,6 +172,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// <param name="automatic">Called by the once-a-minute loop: an app update that already failed for this release is not tried again by itself.</param>
     public async Task ApplyAsync(CancellationToken ct = default, bool automatic = false)
     {
+        if (!AllowNetworkUpdates) { _error = DisabledMessage; return; }
         var s = Status();
         if (!s.AppUpdate && !s.AgentUpdate) return;
         if (!await _gate.WaitAsync(0, ct)) return;
@@ -216,9 +238,19 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         try
         {
             _state = "installing the phone app";
-            if (_latest is null) { await CheckCoreAsync(ct); _state = "installing the phone app"; } // not CheckAsync: this method already holds the gate
-            if (_latest?.Apk is null) return "could not find the phone app in the GitHub releases";
-            var apk = await VerifiedDownloadAsync(_latest.Apk, $"PhoneBox-{_latest.Version}.apk", ct);
+            string apk;
+            if (!AllowNetworkUpdates)
+            {
+                // PhoneBox Seguro: only the APK built from this source, next to the agent; nothing is downloaded
+                if (!File.Exists(LocalApkPath)) return "PhoneBox.apk no está junto al agente: compílalo con scripts\\seguro\\build.ps1";
+                apk = LocalApkPath;
+            }
+            else
+            {
+                if (_latest is null) { await CheckCoreAsync(ct); _state = "installing the phone app"; } // not CheckAsync: this method already holds the gate
+                if (_latest?.Apk is null) return "could not find the phone app in the GitHub releases";
+                apk = await VerifiedDownloadAsync(_latest.Apk, $"PhoneBox-{_latest.Version}.apk", ct);
+            }
             var adbExe = AdbReverse.FindAdb(cfg.Get().AdbPath) ?? throw new InvalidOperationException("adb not found");
             var failed = new List<string>();
             var attempted = false;
@@ -230,7 +262,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
                     attempted = true;
                     var output = await InstallAsync(adbExe, serial, apk, replace: false, ct);
                     if (!output.Contains("Success")) failed.Add($"installing on {serial} failed: {output.Trim().Split('\n').LastOrDefault()}");
-                    else log.LogInformation("phone app {Version} installed on {Serial}", _latest.Version, serial);
+                    else log.LogInformation("phone app {Version} installed on {Serial}", _latest?.Version ?? AppPaths.Version, serial);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {

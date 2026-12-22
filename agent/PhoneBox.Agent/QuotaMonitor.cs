@@ -476,7 +476,11 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
 
             try
             {
-                await ClaudeTickAsync(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ct);
+                // PhoneBox Seguro: the default Claude Code sign-in (its OAuth token, in ~/.claude/.credentials.json or
+                // the Keychain) is read, and sent to Anthropic, only once Settings › Claude Code allows it
+                // (claude.quotaFromSignIn). Until then nothing of it is opened; extra folders are listed by hand.
+                if (ReadsDefaultSignIn(config?.Get())) await ClaudeTickAsync(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ct);
+                else _claude = File.Exists(CredentialsPath) ? ClaudeOff : null;
                 await ExtraClaudeTickAsync(config?.Get().Claude.ExtraCredentialDirs ?? [], DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
@@ -524,6 +528,14 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
     private enum ClaudeResult { Ok, Limited, Refused, Offline, Unrecognized, Failed }
 
     internal const string NoCliSignIn = "No Claude Code sign-in here; Claude Desktop doesn't share its own. Run claude to sign in";
+
+    internal const string ClaudeOffMessage = "Apagado: permite leer la sesión de Claude Code en Ajustes › AI quotas";
+
+    /// <summary>What the Claude card shows while the sign-in may not be read (PhoneBox Seguro's default).</summary>
+    internal static readonly QuotaProvider ClaudeOff = new("claude", "Claude", "Claude", [], null, null, ClaudeOffMessage);
+
+    /// <summary>PhoneBox Seguro: the default sign-in is read only with claude.quotaFromSignIn on (off by default).</summary>
+    internal static bool ReadsDefaultSignIn(AgentConfig? config) => config?.Claude.QuotaFromSignIn == true;
 
     /// <summary>One pass of the usage loop for Claude, at wall-clock time <paramref name="nowMs"/>.</summary>
     internal async Task ClaudeTickAsync(long nowMs, CancellationToken ct)

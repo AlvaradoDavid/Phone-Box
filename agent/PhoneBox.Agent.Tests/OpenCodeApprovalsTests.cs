@@ -325,7 +325,8 @@ public sealed class OpenCodeApprovalsTests : IDisposable
     public async Task TheClaudeHookRejectsAlwaysOnItsOwnCards()
     {
         var cfgPath = Path.Combine(_dir, "config.json");
-        File.WriteAllText(cfgPath, "{}");
+        // PhoneBox Seguro: phone approvals are off by default, so the test turns them on itself
+        File.WriteAllText(cfgPath, """{"claude":{"phoneApprovals":true}}""");
         var store = new ApprovalStore(_events, NullLogger<ApprovalStore>.Instance, TimeProvider.System);
         var sessions = new SessionMonitor(NullLogger<SessionMonitor>.Instance);
         var input = JsonDocument.Parse("""{"tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"C:\\p","session_id":"s1"}""").RootElement.Clone();
@@ -637,7 +638,8 @@ public sealed class OpenCodeApprovalsTests : IDisposable
     public async Task TheClaudeHookIgnoresAnswerValues()
     {
         var cfgPath = Path.Combine(_dir, "config2.json");
-        File.WriteAllText(cfgPath, "{}");
+        // PhoneBox Seguro: phone approvals are off by default, so the test turns them on itself
+        File.WriteAllText(cfgPath, """{"claude":{"phoneApprovals":true}}""");
         var store = new ApprovalStore(_events, NullLogger<ApprovalStore>.Instance, TimeProvider.System);
         var sessions = new SessionMonitor(NullLogger<SessionMonitor>.Instance);
         var input = JsonDocument.Parse("""{"tool_name":"AskUserQuestion","tool_input":{"questions":[]},"cwd":"C:\\p","session_id":"s2"}""").RootElement.Clone();

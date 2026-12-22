@@ -378,15 +378,27 @@ public sealed class LanConfig
 
 public sealed class UpdateConfig
 {
-    /// <summary>Install new GitHub releases automatically (phone app over USB, agent in place).</summary>
-    public bool Auto { get; set; } = true;
+    /// <summary>
+    /// Install new GitHub releases automatically (phone app over USB, agent in place). Off in PhoneBox Seguro, whose
+    /// UpdateService never checks or installs anything (see UpdateService.AllowNetworkUpdates).
+    /// </summary>
+    public bool Auto { get; set; } = false;
     public string Repo { get; set; } = "ersinkoc/phonebox";
 }
 
 public sealed class ClaudeConfig
 {
-    /// <summary>Show AI coding-agent permission prompts on the phone (needs an agent hook, see Settings › General).</summary>
-    public bool PhoneApprovals { get; set; } = true;
+    /// <summary>
+    /// Show AI coding-agent permission prompts on the phone (needs an agent hook, see Settings › General). Off in
+    /// PhoneBox Seguro: whoever holds the phone could allow a command on this computer, so it is turned on by hand.
+    /// </summary>
+    public bool PhoneApprovals { get; set; }
+    /// <summary>
+    /// PhoneBox Seguro: read the Claude Code sign-in (the OAuth token in ~/.claude/.credentials.json, or the Keychain on
+    /// macOS) and send it to api.anthropic.com every few minutes for the quota widgets. Off until you turn it on; while
+    /// off, the file is never opened. Upstream reads it whenever Claude Code is signed in, with no switch.
+    /// </summary>
+    public bool QuotaFromSignIn { get; set; }
     /// <summary>How long the phone may take before the coding agent asks in its normal UI instead.</summary>
     public int TimeoutSec { get; set; } = 90;
     /// <summary>Let the phone open a Claude Code session's recent messages and steps, read from its chat file on this

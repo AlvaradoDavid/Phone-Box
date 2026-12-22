@@ -1027,6 +1027,10 @@ nav a.on::before { color: var(--accent); }
           <label class="check"><input type="checkbox" data-bind="codexBar.rotate"> <span data-i18n="s.quotas.rotate">Rotate providers automatically</span></label>
         </div>
         <div class="field" style="margin-top:10px">
+          <label class="check"><input type="checkbox" data-bind="claude.quotaFromSignIn" id="claudeQuotaFromSignIn"> <span>Leer mi sesión de Claude Code para la cuota de Claude</span></label>
+          <span class="hint">PhoneBox Seguro: viene apagado. Al activarlo, el agente lee el token OAuth de <code>~/.claude/.credentials.json</code> y lo envía solo a <code>api.anthropic.com</code> cada pocos minutos. Apagado, ese archivo no se abre.</span>
+        </div>
+        <div class="field" style="margin-top:10px">
           <label class="check"><input type="checkbox" data-bind="codexBar.codexLiveQuota"> <span data-i18n="s.quotas.codexLive">Read live Codex quotas with the Codex CLI</span></label>
           <span class="hint" data-i18n="s.quotas.codexLiveProviderHint">Runs codex in the background every few minutes when Codex is selected in the provider list (off by default). The Codex CLI manages its own sign-in and may refresh it.</span>
         </div>
@@ -2798,10 +2802,10 @@ async function pairOverWifi() {
     h('h3', {}, t('s.pair.title', { pc: r.pc })),
     h('p', { class: 'hint', style: 'margin:0' }, t('s.wifi.noCableHint')),
     h('div', { class: 'pair-qrs' },
+      // PhoneBox Seguro: no download QR (it pointed at upstream's APK on GitHub); the app is the one built from this source
       h('div', { class: 'pair-qr' },
         h('b', {}, t('s.wifi.step1')),
-        h('img', { src: svg(r.appQr), alt: t('s.pair.downloadQr') }),
-        h('small', { class: 'hint' }, t('s.wifi.step1Hint'))),
+        h('small', { class: 'hint' }, 'Instala en la tablet el PhoneBox.apk que compilaste (está junto al agente): por USB con «Instalar la app del teléfono» o copiando el archivo. No descargues el APK oficial.')),
       pairBox),
     h('p', { class: 'hint', style: 'margin:0' }, r.hosts.length
       ? t('s.pair.hosts', { hosts: r.hosts.join(', '), port: r.port })
@@ -3695,19 +3699,21 @@ setInterval(pollCharge, 5000);
 
 // ---------------------------------------------------------------- webhooks
 function renderWebhooks(lan) {
+  // PhoneBox Seguro: scripts on this computer send the local key (local-key.txt next to config.json)
   const local = `http://127.0.0.1:${location.port || 8765}`;
+  const key = '-H "X-PhoneBox-Key: <clave de local-key.txt>" ';
   const host = lan?.active && lan.hosts?.length ? `https://${lan.hosts[0]}:${lan.port}` : null;
   const token = cfg.lan?.webhookToken || '';
   const ex = [
-    [t('s.wh.exNumber'), `curl -X POST ${local}/api/push/temperature -d 21.5`],
-    [t('s.wh.exStatus'), `curl -X POST ${local}/api/push/build -H "Content-Type: application/json" -d "{\\"value\\":\\"passed\\",\\"sub\\":\\"main · 3m 12s\\"}"`],
-    [t('s.wh.exList'), `curl -X POST ${local}/api/push/todo -H "Content-Type: application/json" -d "[\\"Ship 0.6.2\\",\\"Buy milk\\"]"`],
-    [t('s.wh.exTtl'), `curl -X POST "${local}/api/push/door?ttl=600" -d open`],
-    [t('s.wh.exNotify'), `curl -X POST ${local}/api/notify -H "Content-Type: application/json" -d "{\\"title\\":\\"Deploy\\",\\"text\\":\\"Production is live\\",\\"level\\":\\"ok\\"}"`],
-    [t('s.wh.exGoto'), `curl -X POST ${local}/api/goto/music`],
-    [t('s.wh.exGotoNext'), `curl -X POST ${local}/api/goto/next`],
-    [t('s.wh.exRefresh'), `curl -X POST ${local}/api/refresh`],
-    ['PowerShell', `Invoke-RestMethod -Method Post ${local}/api/push/cpu-fan -Body 1450`],
+    [t('s.wh.exNumber'), `curl -X POST ${key}${local}/api/push/temperature -d 21.5`],
+    [t('s.wh.exStatus'), `curl -X POST ${key}${local}/api/push/build -H "Content-Type: application/json" -d "{\\"value\\":\\"passed\\",\\"sub\\":\\"main · 3m 12s\\"}"`],
+    [t('s.wh.exList'), `curl -X POST ${key}${local}/api/push/todo -H "Content-Type: application/json" -d "[\\"Ship 0.6.2\\",\\"Buy milk\\"]"`],
+    [t('s.wh.exTtl'), `curl -X POST ${key}"${local}/api/push/door?ttl=600" -d open`],
+    [t('s.wh.exNotify'), `curl -X POST ${key}${local}/api/notify -H "Content-Type: application/json" -d "{\\"title\\":\\"Deploy\\",\\"text\\":\\"Production is live\\",\\"level\\":\\"ok\\"}"`],
+    [t('s.wh.exGoto'), `curl -X POST ${key}${local}/api/goto/music`],
+    [t('s.wh.exGotoNext'), `curl -X POST ${key}${local}/api/goto/next`],
+    [t('s.wh.exRefresh'), `curl -X POST ${key}${local}/api/refresh`],
+    ['PowerShell', `Invoke-RestMethod -Method Post ${local}/api/push/cpu-fan -Body 1450 -Headers @{ 'X-PhoneBox-Key' = (Get-Content "$env:APPDATA\\PhoneBox\\local-key.txt") }`],
   ];
   // the label is not called `t`: that name is the translation helper, and shadowing it made these examples throw
   $('whExamples').replaceChildren(...ex.map(([label, c]) => h('div', { class: 'ex' }, h('span', {}, label), h('code', { class: 'cmdline', title: t('s.wh.clickToCopy'), onclick: () => { navigator.clipboard?.writeText(c); toast(t('s.wh.copied')); } }, c))));
@@ -4700,7 +4706,7 @@ function fillDefaults() {
   cfg.libreHardwareMonitorPort ??= 8085;
   cfg.nvidiaSmi ??= true;
   cfg.batteries ??= { corsair: false };
-  cfg.pages = fitPages(cfg.pages); cfg.shortcuts ??= []; cfg.rules ??= []; cfg.display ??= {}; cfg.display.wallpaper ??= { dim: 45, blur: 0 }; cfg.night = { enabled: true, start: '00:30', end: '07:30', brightness: 0.02, ...cfg.night }; cfg.weather ??= {}; cfg.weather.unit ??= 'celsius'; cfg.weather.model ??= ''; cfg.photos ??= { source: 'folder', folder: '', subfolders: true, immichUrl: '', immichKey: '', immichAlbum: '', immichAlbumName: '' }; cfg.lan ??= { enabled: false, port: 8766 }; cfg.updates ??= { auto: true, repo: 'ersinkoc/phonebox' }; cfg.claude ??= { phoneApprovals: true, timeoutSec: 90, onlyWhenAway: false, shareSessionTitles: false, shareConversation: false, replyOnStop: false, watchWsl: false }; cfg.claude.extraCredentialDirs ??= []; cfg.opencode ??= { phoneApprovals: false, timeoutSec: 90, onlyWhenAway: false, alwaysCountdownSec: 10, watchWsl: false, shareSessionTitles: false, sessions: false };
+  cfg.pages = fitPages(cfg.pages); cfg.shortcuts ??= []; cfg.rules ??= []; cfg.display ??= {}; cfg.display.wallpaper ??= { dim: 45, blur: 0 }; cfg.night = { enabled: true, start: '00:30', end: '07:30', brightness: 0.02, ...cfg.night }; cfg.weather ??= {}; cfg.weather.unit ??= 'celsius'; cfg.weather.model ??= ''; cfg.photos ??= { source: 'folder', folder: '', subfolders: true, immichUrl: '', immichKey: '', immichAlbum: '', immichAlbumName: '' }; cfg.lan ??= { enabled: false, port: 8766 }; cfg.updates ??= { auto: false, repo: 'ersinkoc/phonebox' }; cfg.claude ??= { phoneApprovals: false, quotaFromSignIn: false, timeoutSec: 90, onlyWhenAway: false, shareSessionTitles: false, shareConversation: false, replyOnStop: false, watchWsl: false }; cfg.claude.extraCredentialDirs ??= []; cfg.opencode ??= { phoneApprovals: false, timeoutSec: 90, onlyWhenAway: false, alwaysCountdownSec: 10, watchWsl: false, shareSessionTitles: false, sessions: false };
   cfg.codexBar ??= { providers: ['claude', 'codex', 'antigravity', 'grok'], rotate: true, pageSize: 2, rotateInterval: 8 };
   for (const [k, v] of Object.entries({ language: 'auto', hour12: false, idleReturnSec: 90, switchCountdownSec: 3, touchGraceSec: 20, minDwellSec: 15, holdMaxMin: 30, keepAwake: true, openOnConnect: true,
     showSeconds: true, weekStart: 'monday', vibrate: true, finishToast: true, finishSound: false, approvalSound: false, finishSoundVolume: 70, volumeKeys: true, artTint: true, nightWhenUnreachable: false, unreachableNightDelayMin: 5, proximityWake: true, orientation: 'landscape', tabletRows: false, theme: 'default', accent: '#2dd4bf' })) cfg.display[k] ??= v;

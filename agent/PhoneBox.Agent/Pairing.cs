@@ -77,11 +77,12 @@ public sealed class PairingCodes
     }
 
     /// <summary>
-    /// The link in the QR code. Everything is in the fragment (after <c>#</c>), which browsers never send to a server,
-    /// so opening the link in a browser instead of the app does not leak the code to the web page's host.
+    /// The link in the QR code. PhoneBox Seguro opens the app straight away (phonebox://pair?…): upstream's link went
+    /// through a page on ersinkoc.github.io, so a third party served the page that held the one-time code. The details
+    /// are only for the app, which asks before pairing and shows the check code.
     /// </summary>
     public static string Link(string pc, string fingerprint, int port, IEnumerable<string> hosts, string code) =>
-        "https://ersinkoc.github.io/phonebox/pair/#v=1"
+        "phonebox://pair?v=1"
         + "&pc=" + Uri.EscapeDataString(pc)
         + "&fp=" + fingerprint
         + "&port=" + port

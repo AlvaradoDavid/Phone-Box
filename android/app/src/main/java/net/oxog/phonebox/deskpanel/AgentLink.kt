@@ -371,30 +371,8 @@ class AgentLink(private val context: Context) {
     fun request(method: String, pathAndQuery: String, readTimeoutMs: Int = REQUEST_READ_TIMEOUT): Reply =
         request(method, pathAndQuery, null, null, readTimeoutMs)
 
-    /** A notification batch and its config check must address the same paired computer. */
-    internal class NotificationTarget(val paired: Pc?, val usbPin: String?) {
-        val identity: String? get() = paired?.id ?: usbPin
-    }
-
-    internal fun notificationTarget(): NotificationTarget {
-        val paired = activePc()
-        return NotificationTarget(paired, UsbKey.pin(context)?.takeIf { paired == null || paired.id == it })
-    }
-
-    internal fun requestNotification(target: NotificationTarget, body: ByteArray?): Reply {
-        val method = if (body == null) "GET" else "POST"
-        val path = if (body == null) "/api/config" else "/api/bridge/notification"
-        val contentType = if (body == null) null else "application/json"
-        val wired = target.usbPin?.let { usb(method, path, 4000, body, contentType, pin = it) }
-        if (wired != null) return wired
-        val wireless = target.paired?.let { wifi(method, path, 4000, body, contentType, target = it) }
-        return wireless ?: Reply(503, "application/json", ByteArrayInputStream(ByteArray(0)))
-    }
-
     fun request(method: String, pathAndQuery: String, body: ByteArray?, contentType: String?,
                 readTimeoutMs: Int = REQUEST_READ_TIMEOUT): Reply {
-        if (method == "POST" && pathAndQuery == "/api/bridge/clipboard")
-            return sendBridgeClipboard(pathAndQuery, body, contentType)
         // USB is tried first; a tunnel that accepts and then stalls must leave the Wi-Fi attempt time to answer inside
         // the panel's deadline, so USB gets that deadline minus the usual 4 s (never less than 4 s itself)
         usb(method, pathAndQuery, usbReadTimeout(readTimeoutMs), body, contentType)?.let {
@@ -409,28 +387,6 @@ class AgentLink(private val context: Context) {
         }
         route = Route.NONE
         return Reply(503, "application/json", ByteArrayInputStream("""{"error":"offline"}""".toByteArray()))
-    }
-
-    private fun sendBridgeClipboard(path: String, body: ByteArray?, contentType: String?): Reply {
-        val usbPin = UsbKey.pin(context)
-        val paired = activePc()
-        val wired = usbPin?.let { usb("POST", path, 4000, body, contentType, pin = it) }
-        if (wired != null && (paired == null || paired.id == usbPin || !BridgeClip.canFallBackFromUsb(wired.code))) {
-            route = Route.USB
-            return wired
-        }
-        val wireless = paired?.let { wifi("POST", path, 4000, body, contentType, target = it) }
-        if (wireless != null) {
-            try { wired?.body?.close() } catch (_: Exception) {}
-            route = Route.WIFI
-            return wireless
-        }
-        if (wired != null) {
-            route = Route.USB
-            return wired
-        }
-        route = Route.NONE
-        return Reply(503, "application/json", ByteArrayInputStream("{\"error\":\"offline\"}".toByteArray()))
     }
 
     val trackpadSocket = TrackpadSocket(this)
@@ -870,14 +826,12 @@ class AgentLink(private val context: Context) {
             }
 
             /**
-             * Reads https://ersinkoc.github.io/phonebox/pair/#v=1&... (the QR code; the data is in the fragment so it
-             * never reaches a web server) or phonebox://pair?v=1&... (the "Open in PhoneBox" button on that page).
-             * Anything malformed returns null.
+             * Reads phonebox://pair?v=1&... (the QR code). PhoneBox Seguro no longer accepts upstream's
+             * https://ersinkoc.github.io/phonebox/pair/ links. Anything malformed returns null.
              */
             fun parse(uri: Uri?): PairLink? {
                 if (uri == null) return null
                 val raw = when {
-                    uri.scheme == "https" && uri.host == "ersinkoc.github.io" && uri.path?.startsWith("/phonebox/pair") == true -> uri.encodedFragment
                     uri.scheme == "phonebox" && uri.host == "pair" -> uri.encodedQuery
                     else -> null
                 } ?: return null

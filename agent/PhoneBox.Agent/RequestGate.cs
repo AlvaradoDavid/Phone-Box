@@ -15,8 +15,10 @@ namespace PhoneBox.Agent;
 /// </summary>
 /// <param name="lanPort">The Wi-Fi listener's port, or null when the agent did not open one.</param>
 /// <param name="spotifyCallback">True for the browser's return from the Spotify sign-in, which a foreign site starts.</param>
+/// <param name="localAuth">PhoneBox Seguro: the key the local port asks for (see <see cref="LocalAuth"/>); null only in
+/// upstream's tests, which reach the local port without one.</param>
 internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink usb, int? lanPort, ConfigStore config,
-    Func<HttpContext, bool> spotifyCallback, ILogger log)
+    Func<HttpContext, bool> spotifyCallback, ILogger log, LocalAuth? localAuth = null)
 {
     /// <summary>
     /// True when the request came from the iOS companion app, either by the explicit <c>X-PhoneBox-Platform: ios</c>
@@ -103,6 +105,20 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
                 || (!spotifyCallback(ctx) && BrowserGuard.IsForeign(ctx.Request.Headers["Sec-Fetch-Site"], ctx.Request.Headers["Sec-Fetch-Mode"], ctx.Request.Method, ctx.Request.Path)))
             {
                 ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            // PhoneBox Seguro: everything else on the local port needs the local key (cookie or header)
+            if (localAuth is not null && !LocalAuth.Exempt(ctx.Request.Path) && !spotifyCallback(ctx) && !localAuth.Authorized(ctx.Request))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                ctx.Response.Headers.CacheControl = "no-store";
+                ctx.Response.Headers["X-Frame-Options"] = "DENY";
+                // a page (the settings, typed into the address bar) explains how to get in; the API just refuses
+                if (HttpMethods.IsGet(ctx.Request.Method) && !ctx.Request.Path.StartsWithSegments("/api"))
+                {
+                    ctx.Response.ContentType = "text/html; charset=utf-8";
+                    await ctx.Response.WriteAsync(LocalAuth.KeyPage(localAuth.KeyPath, wrongKey: false));
+                }
                 return;
             }
         }
