@@ -8,8 +8,6 @@ on:
   push:
     branches: [main]
     paths: [setup.ps1, setup.sh, tools/test-unix-setup-phone.py, .github/workflows/setup.yml]
-  schedule:
-    - cron: '17 6 * * 1'   # weekly: the latest release against current winget, Homebrew and distribution packages
   workflow_dispatch:
 
 permissions:

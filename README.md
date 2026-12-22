@@ -1,3 +1,7 @@
+> **PhoneBox Seguro**: versión modificada y no oficial de [ersinkoc/phonebox](https://github.com/ersinkoc/phonebox) (MIT).
+> Los cambios y cómo compilarla están en [README-SEGURO.md](README-SEGURO.md). Lo que sigue es el README original: sus
+> comandos de instalación y descargas instalan la versión **oficial**, no esta.
+
 <p align="center"><img src="agent/PhoneBox.Agent/phonebox.ico" width="72" alt="PhoneBox icon"></p>
 
 <h1 align="center">PhoneBox</h1>
