@@ -4,7 +4,7 @@ namespace PhoneBox.Agent;
 
 /// <summary>
 /// PhoneBox Seguro: the Windows computer's CPU, memory, GPU, disks and network, sent once every few seconds to the agent in
-/// its container by scripts/seguro/docker/metricas.ps1. They feed the same widgets as the agent's own readings. The
+/// its container by scripts/seguro/metricas.ps1. They feed the same widgets as the agent's own readings. The
 /// endpoint exists only in the container, on the local port, behind the local key; the values are only ever shown.
 /// </summary>
 internal static class HostMetrics
@@ -35,9 +35,9 @@ internal static class HostMetrics
     private static double? Percent(double? v) => v is { } x && double.IsFinite(x) ? Math.Round(Math.Clamp(x, 0, 100), 1) : null;
     private static double? Celsius(double? v) => v is { } x && x is > -50 and < 200 ? Math.Round(x, 1) : null;
     private static double? Amount(double? v) => v is { } x && x is >= 0 and < 1e15 ? Math.Round(x, 2) : null;
-    private static string Text(string? v, string fallback)
+    internal static string Text(string? v, string fallback, int max = 80)
     {
-        var clean = new string((v ?? "").Where(c => !char.IsControl(c)).Take(80).ToArray()).Trim();
+        var clean = new string((v ?? "").Where(c => !char.IsControl(c)).Take(max).ToArray()).Trim();
         return clean.Length > 0 ? clean : fallback;
     }
 

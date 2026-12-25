@@ -93,8 +93,35 @@ public sealed class MediaMonitor(ILogger<MediaMonitor> log) : BackgroundService
         catch (Exception ex) { log.LogDebug("media: {Msg}", ex.Message); }
     }
 
+    // PhoneBox Seguro, in a container: the song playing on the computer comes from it (see HostActivity)
+    private readonly Lock _hostLock = new();
+    private long _hostAt;
+
+    internal void PublishHostMedia(MediaSnapshot? snap)
+    {
+        MediaSnapshot? before;
+        lock (_hostLock)
+        {
+            before = _snap;
+            _hostAt = Environment.TickCount64;
+            _shown = snap is null ? null : new(snap, null);
+        }
+        if (StateSignal.MediaChanged(before, snap)) StateSignal.Poke();
+    }
+
+    /// <summary>Forgets a song the computer stopped reporting, so a stopped script leaves no lyrics running on.</summary>
+    internal void ExpireHostMedia(long nowTicks)
+    {
+        lock (_hostLock) if (_shown is not null && nowTicks - _hostAt > HostMetrics.StaleMs) _shown = null;
+    }
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
+        if (ContainerMode.On)
+        {
+            while (!ct.IsCancellationRequested) { await Task.Delay(1000, ct); ExpireHostMedia(Environment.TickCount64); }
+            return;
+        }
         while (!ct.IsCancellationRequested)
         {
             try { await Poll(); }
@@ -604,6 +631,7 @@ public sealed class MediaMonitor(ILogger<MediaMonitor> log) : BackgroundService
 
     public async Task<bool> Control(string action, long? ms)
     {
+        if (ContainerMode.On) return false; // the computer's player is out of reach
         await RefreshIfIdle(); // which player to ask comes from the last reading
         bool ok;
         if (OperatingSystem.IsMacOS())
@@ -657,6 +685,7 @@ public sealed class MediaMonitor(ILogger<MediaMonitor> log) : BackgroundService
 
     public async Task<bool> PauseAsync()
     {
+        if (ContainerMode.On) return false;
         await RefreshIfIdle();
         // one read: the snapshot that says it plays and the player paused are the same one
         var shown = _shown;

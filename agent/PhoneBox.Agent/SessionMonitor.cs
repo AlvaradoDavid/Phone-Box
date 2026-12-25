@@ -94,11 +94,31 @@ public sealed partial class SessionMonitor(ILogger<SessionMonitor> log, ConfigSt
 
     private bool ShareTitles => config?.Get().Claude.ShareSessionTitles ?? false;
 
-    /// <summary>For tests: what the monitor has read, without running its loop.</summary>
+    /// <summary>For tests and the host's sessions: what the monitor has read, without running its loop.</summary>
     internal IReadOnlyList<AgentSession> Sessions { set => _pub = _pub with { Sessions = value }; }
+
+    // PhoneBox Seguro, in a container: the Claude Code sessions of the computer come from it (see HostActivity)
+    private readonly Lock _hostLock = new();
+    private long _hostAt;
+
+    internal void PublishHostSessions(IReadOnlyList<AgentSession> sessions)
+    {
+        lock (_hostLock) { _hostAt = Environment.TickCount64; Sessions = sessions; }
+    }
+
+    /// <summary>Forgets sessions the computer stopped reporting, so none is shown working or waiting for ever.</summary>
+    internal void ExpireHostSessions(long nowTicks)
+    {
+        lock (_hostLock) if (_pub.Sessions.Count > 0 && nowTicks - _hostAt > HostMetrics.StaleMs) Sessions = [];
+    }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
+        if (ContainerMode.On)
+        {
+            while (!ct.IsCancellationRequested) { await Task.Delay(1000, ct); ExpireHostSessions(Environment.TickCount64); }
+            return;
+        }
         while (!ct.IsCancellationRequested)
         {
             var list = new List<AgentSession>();

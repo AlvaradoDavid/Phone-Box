@@ -50,7 +50,10 @@ public sealed class SeguroTests : IAsyncLifetime
         builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, _local));
         builder.Services.AddSingleton(_store!);
         builder.Services.AddSingleton(_auth!);
-        builder.Services.AddSingleton<SystemMonitor>(); // not started: it only holds the host's samples
+        // not started: they only hold what the host sends
+        builder.Services.AddSingleton<SystemMonitor>();
+        builder.Services.AddSingleton<MediaMonitor>();
+        builder.Services.AddSingleton<SessionMonitor>();
         var app = builder.Build();
         string[] origins = [$"http://127.0.0.1:{_local}", $"http://localhost:{_local}"];
         var gate = new RequestGate(_local, origins, new UsbLink(UsbLink.FreeLoopbackPort(), "pin"), null, _store!, _ => false,
@@ -59,6 +62,7 @@ public sealed class SeguroTests : IAsyncLifetime
         app.Use(gate.InvokeAsync);
         LocalAuth.Map(app);
         HostMetrics.Map(app);
+        HostActivity.Map(app);
         app.MapGet("/", () => Results.Text("the settings page"));
         app.MapGet("/api/settings", () => Results.Json(new { ok = true }));
         app.MapPut("/api/settings", () => { Interlocked.Increment(ref _settingsWrites); return Results.Ok(); });
@@ -283,6 +287,11 @@ public sealed class SeguroTests : IAsyncLifetime
         Assert.False(ContainerMode.On); // the tests, like an agent installed on a computer
         Assert.Equal(IPAddress.Loopback, ContainerMode.LocalBind(false));
         Assert.Equal(IPAddress.Any, ContainerMode.LocalBind(true));
+        // WSL distributions share one network, so neither port may leave loopback there
+        Assert.False(ContainerMode.Wsl);
+        Assert.Equal(IPAddress.Loopback, ContainerMode.LocalBind(true, wsl: true));
+        Assert.Equal(IPAddress.Loopback, ContainerMode.LanBind(wsl: true));
+        Assert.Equal(IPAddress.Any, ContainerMode.LanBind(wsl: false));
     }
 
     [Theory]
@@ -346,6 +355,75 @@ public sealed class SeguroTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheSongOfTheHostReachesTheLyricsAndIsForgotten()
+    {
+        static HttpContent Json(string text) => new StringContent(text, System.Text.Encoding.UTF8, "application/json");
+        var monitor = _app!.Services.GetRequiredService<MediaMonitor>();
+        const string song = """{"app":"Spotify","title":"Doomed\n","artist":"BMTH","album":"That's The Spirit","playing":true,"posMs":161258,"durMs":274133}""";
+        using var none = await Send(HttpMethod.Post, HostActivity.MediaEndpoint, body: Json(song));
+        Assert.Equal(HttpStatusCode.Unauthorized, none.StatusCode);
+        Assert.Null(monitor.Peek());
+
+        using var ok = await Send(HttpMethod.Post, HostActivity.MediaEndpoint, header: _auth!.Key, body: Json(song));
+        Assert.Equal(HttpStatusCode.NoContent, ok.StatusCode);
+        var shown = monitor.Peek()!;
+        Assert.Equal(("Spotify", "Doomed", "BMTH", true, 161258L, 274133L, false),
+            (shown.App, shown.Title, shown.Artist, shown.Playing, shown.PosMs, shown.DurMs, shown.CanSeek));
+        Assert.True(shown.SampledAt > 0); // dated, so the phone does not show the lines late
+
+        monitor.ExpireHostMedia(Environment.TickCount64);
+        Assert.NotNull(monitor.Peek());
+        monitor.ExpireHostMedia(Environment.TickCount64 + HostMetrics.StaleMs + 1000);
+        Assert.Null(monitor.Peek());
+
+        using var again = await Send(HttpMethod.Post, HostActivity.MediaEndpoint, header: _auth.Key, body: Json(song));
+        using var idle = await Send(HttpMethod.Post, HostActivity.MediaEndpoint, header: _auth.Key, body: Json("{}")); // nothing playing
+        Assert.Equal(HttpStatusCode.NoContent, idle.StatusCode);
+        Assert.Null(monitor.Peek());
+    }
+
+    [Fact]
+    public void ASongOfTheHostIsKeptInsideItsRanges()
+    {
+        var past = HostActivity.ToSnapshot(new("", "Song", null, new string('a', 900), true, PosMs: 90_000, DurMs: 60_000))!;
+        Assert.Equal(("Spotify", "", 200, 60_000L), (past.App, past.Artist, past.Album.Length, past.PosMs));
+        var none = HostActivity.ToSnapshot(new("Spotify", "Song", "A", "B", false, PosMs: -4, DurMs: double.NaN))!;
+        Assert.Equal((0L, 0L), (none.PosMs, none.DurMs));
+    }
+
+    [Fact]
+    public async Task TheSessionsOfTheHostKeepTheirStateAndAreForgotten()
+    {
+        static HttpContent Json(string text) => new StringContent(text, System.Text.Encoding.UTF8, "application/json");
+        var monitor = _app!.Services.GetRequiredService<SessionMonitor>();
+        const string body = """
+            [{"id":"a","name":"Tesis","project":"Trabajos","status":"waiting","waitingFor":"permiso","since":5,"startedAt":2},
+             {"id":"a","name":"repetida","project":"Trabajos","status":"busy"}, null, {"id":"","name":"sin id"},
+             {"id":"b","project":"Web","status":"something new","since":-3},
+             {"id":"c","project":"Web","status":"idle","since":9,"prompted":true}, {"id":"d","project":"Web","status":"idle","since":9}]
+            """;
+        using var none = await Send(HttpMethod.Post, HostActivity.SessionsEndpoint, body: Json(body));
+        Assert.Equal(HttpStatusCode.Unauthorized, none.StatusCode);
+        using var ok = await Send(HttpMethod.Post, HostActivity.SessionsEndpoint, header: _auth!.Key, body: Json(body));
+        Assert.Equal(HttpStatusCode.NoContent, ok.StatusCode);
+        Assert.Equal([("claude:a", "Tesis", "waiting", "permiso", 5L), ("claude:b", "Web", "unknown", null, 0L),
+                ("claude:c", "Web", "idle", null, 9L), ("claude:d", "Web", "idle", null, 9L)],
+            monitor.Snapshot().Select(s => (s.Id, s.Name, s.Status, s.WaitingFor, s.Since)));
+        Assert.All(monitor.Snapshot(), s => Assert.Null(s.Title)); // only with "Show session titles on the phone"
+        Assert.Equal([null, null, "completed", null], monitor.Snapshot().Select(s => s.Outcome)); // finished, or only opened
+
+        foreach (var bad in new[] { "{}", "null", "not json", "[" + new string(' ', 70_000) + "]" })
+        {
+            using var res = await Send(HttpMethod.Post, HostActivity.SessionsEndpoint, header: _auth.Key, body: Json(bad));
+            Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        }
+        monitor.ExpireHostSessions(Environment.TickCount64);
+        Assert.Equal(4, monitor.Snapshot().Count);
+        monitor.ExpireHostSessions(Environment.TickCount64 + HostMetrics.StaleMs + 1000);
+        Assert.Empty(monitor.Snapshot());
+    }
+
+    [Fact]
     public void TheContainerSettingsTurnWiFiOnAndKeepOnlyWidgetsThatWorkThere()
     {
         var path = Path.Combine(_root, "docker.json");
@@ -357,7 +435,10 @@ public sealed class SeguroTests : IAsyncLifetime
         Assert.Equal(3, cfg.Pages.Count);
         Assert.Equal(["Home", "System", "Focus"], cfg.Pages.Select(p => p.Title));
         Assert.Equal("", cfg.Ping.Host ?? ""); // the image has no ping program
-        Assert.Equal(["clock", "forecast", "stat", "stat", "stat", "stat"], cfg.Pages[0].Widgets.Select(w => w.Type));
+        Assert.Equal(["clock", "sessions", "lyrics", "stat", "stat", "stat", "stat", "stat"], cfg.Pages[0].Widgets!.Select(w => w.Type));
+        Assert.False(cfg.Pages[0].Widgets![0].Bool("weather"));
+        Assert.True(cfg.Pages[0].Widgets![2].Bool("lookup"));
+        Assert.True(cfg.Claude.ShareSessionTitles);
     }
 
     private sealed class CountingHandler : HttpMessageHandler

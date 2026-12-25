@@ -308,9 +308,31 @@ W.media = {
   },
 };
 
+// PhoneBox Seguro: the processor's and the graphics card's temperatures in one tile, each in the colour of its own load tile
+function tempsTile(box) {
+  box.style.setProperty('--c', METRICS.cputemp.color);
+  const canvas = h('canvas'), pair = h('div', 't-pair');
+  const parts = [['CPU', 'cputemp', color(METRICS.cpu.color)], ['GPU', 'gputemp', color(METRICS.gpu.color)]].map(([name, key, c]) => {
+    const val = h('b', null, '—'), unit = h('small'), sub = h('div', 't-sub', name);
+    sub.style.color = c;
+    pair.append(h('div', null, h('div', 't-val', val, unit), sub));
+    return { key, c, val, unit };
+  });
+  box.append(canvas, h('div', 't-label', tp('Temperature').toLocaleUpperCase(LOCALE)), pair);
+  return {
+    update() {
+      const s = D.state;
+      if (!s) return;
+      for (const p of parts) [p.val.textContent, p.unit.textContent] = metricText(METRICS[p.key], s);
+      chart(canvas, parts.map((p) => ({ data: hist[p.key], color: p.c, max: 100 })));
+    },
+  };
+}
+
 W.stat = {
   needs: ['state'],
   create(box, { o }) {
+    if (o.metric === 'temps') return tempsTile(box);
     const m = METRICS[o.metric] || METRICS.cpu;
     const c = color(m.color);
     box.style.setProperty('--c', c);
@@ -846,7 +868,9 @@ W.sessions = {
         const sessions = D.work?.sessions;
         if (!sessions) return;
         const counts = { waiting: 0, busy: 0, shell: 0, idle: 0 };
-        sessions.forEach((s) => (counts[s.status] = (counts[s.status] || 0) + 1));
+        // PhoneBox Seguro: an idle session whose last turn ended well is finished; idle is one that has not started yet
+        const stateOf = (s) => (s.status === 'idle' && s.outcome === 'completed' ? 'completed' : s.status);
+        sessions.forEach((s) => (counts[stateOf(s)] = (counts[stateOf(s)] || 0) + 1));
         // the statuses that mean a turn is over count together as finished; unknown gets its own
         // fragment so a list of rows never reads as "no open sessions"
         const done = (counts.completed || 0) + (counts.failed || 0) + (counts.stopped || 0);
@@ -860,7 +884,7 @@ W.sessions = {
           // rows that are all terminal or unknown are still sessions: the headline
           // names them instead of contradicting the list with "no open sessions"
           || (sessions.length ? tpv('{n} sessions', { n: sessions.length }) : t('w.noOpenSessions'));
-        const sorted = [...sessions].sort((a, b) => (S_ORDER[a.status] ?? 9) - (S_ORDER[b.status] ?? 9) || b.since - a.since);
+        const sorted = [...sessions].sort((a, b) => (S_ORDER[stateOf(a)] ?? 9) - (S_ORDER[stateOf(b)] ?? 9) || b.since - a.since);
         const rows = sorted.length ? sorted.map((s) => {
           // a stale row is one the agent itself judged not recent (WorkBuddy's flag, judged on the
           // computer's clock — the phone never compares its own clock to the computer's): it dims
@@ -868,9 +892,11 @@ W.sessions = {
           // (Claude, Codex…) send no such flag and never go stale — a since that records the last
           // status change grows on its own while a busy session keeps working.
           const stale = s.tool === 'workbuddy' && s.recent === false;
-          const row = h('button', 'sess ' + s.status + (stale ? ' stale' : ''),
+          // what a waiting session asks for goes with its state, so the panel says why it needs you
+          const state = s.status === 'waiting' && s.waitingFor ? `${statusText(s)}: ${s.waitingFor}` : statusText(s);
+          const row = h('button', 'sess ' + stateOf(s) + (stale ? ' stale' : ''),
             h('span', 'st'), h('span', 'tl ' + s.tool, toolIcon(s.tool)),
-            h('span', 'sess-main', h('span', 'nm', titleOf(s)), h('span', 'sess-meta', [folderOf(s), [s.model, s.effort].filter(Boolean).join(' · ') || statusText(s)].filter(Boolean).join(' · '))),
+            h('span', 'sess-main', h('span', 'nm', titleOf(s)), h('span', 'sess-meta', [[s.model, s.effort].filter(Boolean).join(' · ') || state, folderOf(s)].filter(Boolean).join(' · '))),
             h('span', 'ds', shortDur(Date.now() - s.since)),
             stale ? h('span', 'stale-badge', tp('stale')) : null);
           row.type = 'button';

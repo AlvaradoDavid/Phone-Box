@@ -3628,9 +3628,9 @@
       'status.wiFi': 'Wi-Fi',
       'status.usb': 'USB',
       'sess.working': 'Trabajando',
-      'sess.waiting': 'Esperando',
+      'sess.waiting': 'Te espera',
       'sess.shell': 'Ejecutando un comando',
-      'sess.completed': 'Completado',
+      'sess.completed': 'Terminada',
       'sess.failed': 'Falló',
       'sess.stopped': 'Detenido',
       'sess.aborted': 'Cancelado',
@@ -14652,6 +14652,9 @@
   for (const [lang, entries] of Object.entries(GUBA_CATALOG)) {
     CATALOG[lang] = { ...CATALOG[lang], ...entries };
   }
+  // PhoneBox Seguro: the settings page offers a metric with a word only the panel had, already translated there
+  for (const [lang, words] of Object.entries(PANEL))
+    if (words.Temperature) CATALOG[lang] = { Temperature: words.Temperature, ...CATALOG[lang] };
   delete window.PhoneBoxLocaleData;
 
   let pref = 'auto';

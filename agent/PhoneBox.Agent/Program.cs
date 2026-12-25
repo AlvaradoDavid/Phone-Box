@@ -68,11 +68,11 @@ builder.WebHost.ConfigureKestrel(k =>
     // a dictation travels in the query (the phone's transport sends no request bodies): 1000 characters of any script,
     // percent-encoded, fit in 16 KB
     k.Limits.MaxRequestLineSize = 16 * 1024;
-    k.Listen(ContainerMode.LocalBind(ContainerMode.On), Port); // PhoneBox Seguro: see ContainerMode for the container
+    k.Listen(ContainerMode.LocalBind(ContainerMode.On, ContainerMode.Wsl), Port); // PhoneBox Seguro: see ContainerMode for the container
     // USB: the end of the phone's adb reverse tunnel, on a port of its own, over TLS the app pins, with the app's key
     k.Listen(IPAddress.Loopback, usb.Port, l => l.UseHttps(usbCert));
     // Wi-Fi / Tailscale: HTTPS with a pinned self-signed certificate, token required (see Lan.cs).
-    if (lanCert is not null) k.Listen(IPAddress.Any, lanCfg.Port, l => l.UseHttps(lanCert));
+    if (lanCert is not null) k.Listen(ContainerMode.LanBind(ContainerMode.Wsl), lanCfg.Port, l => l.UseHttps(lanCert));
 });
 builder.Logging.ClearProviders();
 builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
@@ -329,6 +329,9 @@ app.Use(gate.InvokeAsync);
 // pasted on the page the port shows without it, leaves an HttpOnly cookie; scripts send the key in a header instead.
 LocalAuth.Map(app);
 if (ContainerMode.On) HostMetrics.Map(app);
+#if !WINDOWS
+if (ContainerMode.On) HostActivity.Map(app);
+#endif
 
 app.Map("/api/trackpad", TrackpadHandler.HandleEndpoint);
 
@@ -1402,7 +1405,7 @@ single.ReleaseMutex();
 single.Dispose();
 if (AppRestart.Requested && (AppRestart.Executable ?? Environment.ProcessPath) is { } exe)
 {
-    if (ContainerMode.On /* Docker starts it again */ || AppRestart.ServiceManaged(Environment.GetEnvironmentVariable, Environment.ProcessId, AppRestart.ParentName)) Environment.ExitCode = AppRestart.ServiceRestartCode;
+    if (ContainerMode.On /* Docker, or agente.sh in WSL, starts it again */ || AppRestart.ServiceManaged(Environment.GetEnvironmentVariable, Environment.ProcessId, AppRestart.ParentName)) Environment.ExitCode = AppRestart.ServiceRestartCode;
     else System.Diagnostics.Process.Start(AppRestart.StartInfo(exe, args));
 }
 

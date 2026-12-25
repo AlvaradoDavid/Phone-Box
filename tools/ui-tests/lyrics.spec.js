@@ -43,7 +43,7 @@ test('the Synced lyrics widget follows the song, shows plain lyrics and says whe
   expect(index).toBeGreaterThanOrEqual(8);
   await expect(lyrics.locator('.ly-line.past')).toHaveCount(index);
   await expect(lyrics.locator('.ly-credit')).toHaveText('LRCLIB');
-  await expect(lyrics.locator('.w-title')).toHaveText('Synced lyrics');
+  await expect(lyrics.locator('.w-title')).toHaveText('Midnight Circuit · Neon Harbor'); // PhoneBox Seguro: the song's name
 
   // the next song has plain lyrics only, the third none
   await page.evaluate(() => fetch('/agent/api/media/next', { method: 'POST' }));

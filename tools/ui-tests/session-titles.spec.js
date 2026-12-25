@@ -49,6 +49,17 @@ test('a chat title is the main line with the folder under it, and a long one is 
   expect(rowBox.height).toBeLessThan(60); // the long title did not wrap the row
 });
 
+// PhoneBox Seguro: the panel tells a session that finished its turn from one that was only opened, and says what a waiting one needs
+test('waiting sessions come first with their reason, then the working, finished and idle ones', async ({ page }) => {
+  await show(page, [session({ id: 'claude:1', title: 'Opened' }), session({ id: 'claude:2', title: 'Done', outcome: 'completed' }),
+    session({ id: 'claude:3', title: 'Busy', status: 'busy' }), session({ id: 'claude:4', title: 'Stuck', status: 'waiting', waitingFor: 'permission' })]);
+  const rows = page.locator('button.sess');
+  await expect(rows.locator('.nm')).toHaveText(['Stuck', 'Busy', 'Done', 'Opened']);
+  await expect(rows.locator('.sess-meta')).toHaveText(['Waiting: permission · develop-int', 'Working · develop-int', 'Completed · develop-int', 'Idle · develop-int']);
+  await expect(rows.nth(2)).toHaveClass(/completed/);
+  await expect(page.locator('.w-sum')).toHaveText('1 working · 1 waiting · 1 idle · 1 finished');
+});
+
 test('the details dialog shows its facts in one compact row and cuts a long title', async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 520 });
   await show(page, [session({ title: LONG })]);

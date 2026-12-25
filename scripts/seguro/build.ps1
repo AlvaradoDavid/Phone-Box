@@ -3,7 +3,7 @@
   Compila PhoneBox Seguro desde este código: la app Android (firmada con tu propia clave) y el agente de Windows.
 
 .DESCRIPTION
-  1. La primera vez crea tu clave de firma del APK en %APPDATA%\PhoneBoxSeguro\firma (solo tu usuario la lee).
+  1. La primera vez crea tu clave de firma del APK en %USERPROFILE%\.phonebox-seguro\firma (solo tu usuario la lee).
      Android solo acepta actualizaciones firmadas con la misma clave: guárdala si quieres actualizar la app sin
      desinstalarla.
   2. Compila el APK (Gradle) y el agente (.NET 10, autocontenido para win-x64).
@@ -56,7 +56,11 @@ $keytool = Join-Path $env:JAVA_HOME 'bin\keytool.exe'
 Set-Content -LiteralPath (Join-Path $root 'android\local.properties') -Value ('sdk.dir=' + ($sdk -replace '\\', '/')) -Encoding ascii
 
 # --- clave de firma del APK ---------------------------------------------------------------------------------------
-$firma = Join-Path $env:APPDATA 'PhoneBoxSeguro\firma'
+# Fuera de AppData: lo que crea ahí un programa de la Microsoft
+# Store se queda en su carpeta privada y se borra al desinstalarlo. Si la clave solo está ahí, se usa esa
+$firma = Join-Path $env:USERPROFILE '.phonebox-seguro\firma'
+$anterior = Join-Path $env:APPDATA 'PhoneBoxSeguro\firma'
+if (-not (Test-Path (Join-Path $firma 'phonebox-seguro.jks')) -and (Test-Path (Join-Path $anterior 'phonebox-seguro.jks'))) { $firma = $anterior }
 $keystore = Join-Path $firma 'phonebox-seguro.jks'
 $claveFile = Join-Path $firma 'clave.txt'
 if (-not (Test-Path $keystore)) {

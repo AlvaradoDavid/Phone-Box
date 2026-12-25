@@ -4827,7 +4827,7 @@ window.PhoneBoxLocaleData = Object.assign(window.PhoneBoxLocaleData || {}, {
       "Back to focus": "Volver a enfocar",
       "Batteries": "Baterías",
       "CPU": "CPU",
-      "CPU TEMP": "CPU TEMP",
+      "CPU TEMP": "TEMP. CPU",
       "CPU temperature": "Temperatura CPU",
       "Cached input": "Entrada en caché",
       "Channel balance": "Balance de canal",

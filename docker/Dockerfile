@@ -1,6 +1,6 @@
 # PhoneBox Seguro: el agente en un contenedor Linux, para PC con Windows y Smart App Control.
 # Se construye desde la raíz del repositorio:  docker build -f docker/Dockerfile -t phonebox-seguro .
-# scripts/seguro/docker/phonebox.ps1 lo construye y lo arranca con los puertos y permisos correctos.
+# scripts/seguro/phonebox.ps1 lo construye y lo arranca con los puertos y permisos correctos.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 WORKDIR /src

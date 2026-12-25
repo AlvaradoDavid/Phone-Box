@@ -33,7 +33,7 @@ Necesitas el SDK de .NET 10, el SDK de Android (viene con Android Studio) y un J
 
 El resultado queda en `dist\seguro\agent` (el agente, con `PhoneBox.apk` al lado) y `dist\seguro\SHA256SUMS.txt`.
 
-La primera vez se crea tu clave de firma del APK en `%APPDATA%\PhoneBoxSeguro\firma`. **Guárdala**: Android solo
+La primera vez se crea tu clave de firma del APK en `%USERPROFILE%\.phonebox-seguro\firma`. **Guárdala**: Android solo
 acepta actualizaciones de la app firmadas con la misma clave.
 
 ## Smart App Control
@@ -41,7 +41,7 @@ acepta actualizaciones de la app firmadas con la misma clave.
 Si Windows tiene **Smart App Control** activado, no deja ejecutar el agente compilado. Tampoco deja ejecutar el
 agente oficial, porque ninguno está firmado por una autoridad reconocida. No lo desactives. Las salidas son:
 
-1. **Usar el agente en Docker**, en este mismo PC. Es gratis y es lo que explica la sección siguiente.
+1. **Usar el agente en WSL o en Docker**, en este mismo PC. Es gratis y es lo que explica la sección siguiente.
 2. **Firmar el agente** con un certificado de firma de código de una autoridad reconocida por Windows. Un certificado
    autofirmado no sirve. La firma gratuita de SignPath Foundation no está disponible para esta versión: sus
    [condiciones](https://signpath.org/terms) solo permiten firmar un fork si el proyecto original publica versiones
@@ -55,16 +55,28 @@ Por la misma razón, las pruebas del agente se corren en un contenedor Linux de 
 .\scripts\seguro\test-docker.ps1
 ```
 
-## Usarlo con Docker
+## Usarlo con WSL o con Docker
 
-El agente corre en un contenedor Linux y un script de PowerShell le envía la CPU, la RAM, la GPU NVIDIA, los discos y la
-red de Windows. La tablet se conecta por Wi-Fi.
+El agente corre en Linux, aislado de Windows, y un script de PowerShell le envía lo que solo se ve desde Windows. La
+tablet se conecta por Wi-Fi. Hay dos modos, y `phonebox.ps1` los maneja igual:
+
+| Modo | Cuándo |
+|---|---|
+| **WSL** (recomendado) | Uso diario. Docker Desktop puede estar cerrado, lo que libera unos 750 MB. Docker solo hace falta una vez, para prepararlo |
+| **Docker** | Alternativa, o si no quieres crear una distribución de WSL. Algo más aislado: tiene su propia red |
 
 | Funciona | No funciona en este modo |
 |---|---|
-| Reloj, clima, pronóstico, calendarios, notas, temporizadores, noticias, webhooks, Home Assistant | Música, volumen, atajos, teclas, trackpad y micrófono |
-| CPU, RAM, GPU NVIDIA, discos y red de Windows | Temperatura de la CPU, procesos, ping, Discord, OBS y Steam local |
-| Página de ajustes y editor de páginas | Conexión de la tablet por USB; sesiones y cuotas de Claude Code o Codex |
+| Reloj, clima, pronóstico, calendarios, notas, temporizadores, noticias, webhooks, Home Assistant | Controlar la música, volumen, atajos, teclas, trackpad y micrófono |
+| CPU, RAM, GPU NVIDIA, discos y red de Windows; temperatura de la CPU en portátiles ASUS | Procesos, ping, Discord, OBS y Steam local |
+| Letra sincronizada de lo que suena en Spotify | Otros reproductores; carátulas |
+| Sesiones de Claude Code: trabajando, te espera, terminada | Aprobar permisos desde la tablet; cuotas; sesiones de Codex |
+| Página de ajustes y editor de páginas | Conexión de la tablet por USB |
+
+**Qué datos se mueven.** La letra se pide a [lrclib.net](https://lrclib.net), que recibe el título, el artista, el álbum y la
+duración de cada canción; se apaga en las opciones del widget de letras. De las sesiones de Claude Code solo salen hacia la
+tablet el nombre, la carpeta, el estado y las horas, por tu red y cifrados: nunca la conversación. Los nombres se ocultan en
+Ajustes › Claude Code.
 
 ### La primera vez
 
@@ -74,38 +86,56 @@ red de Windows. La tablet se conecta por Wi-Fi.
    redes privadas y solo para tu misma red.
 
    ```powershell
-   .\scripts\seguro\docker\abrir-puerto.ps1
+   .\scripts\seguro\abrir-puerto.ps1
    ```
 
-3. Arranca. La primera vez construye la imagen y tarda unos minutos; al terminar abre los ajustes.
+3. Para el modo WSL, prepáralo una sola vez con Docker Desktop abierto. Copia también los ajustes y el emparejamiento que
+   ya tuvieras en Docker. Sáltate este paso si prefieres quedarte en Docker.
 
    ```powershell
-   .\scripts\seguro\docker\phonebox.ps1 iniciar
+   .\scripts\seguro\phonebox.ps1 preparar-wsl
    ```
 
-4. Instala la app en la tablet ([más abajo](#instalar-la-app-en-la-tablet)).
-5. En los ajustes, **General › Emparejar un teléfono por Wi-Fi**, y escanea el QR. Si la cámara no lo abre, conecta la
+4. Arranca. Usa WSL si está preparado; si no, Docker, que la primera vez construye la imagen y tarda unos minutos. Al
+   terminar abre los ajustes.
+
+   ```powershell
+   .\scripts\seguro\phonebox.ps1 iniciar
+   ```
+
+5. Instala la app en la tablet ([más abajo](#instalar-la-app-en-la-tablet)).
+6. En los ajustes, **General › Emparejar un teléfono por Wi-Fi**, y escanea el QR. Si la cámara no lo abre, conecta la
    tablet por USB y ejecuta `phonebox.ps1 emparejar`. Acepta solo si el código coincide.
 
 ### Cada día
 
 ```powershell
-.\scripts\seguro\docker\phonebox.ps1 iniciar     # arranca también Docker Desktop si está cerrado
-.\scripts\seguro\docker\phonebox.ps1 ajustes     # abre la página de ajustes
-.\scripts\seguro\docker\phonebox.ps1 estado      # agente, datos y tablet
-.\scripts\seguro\docker\phonebox.ps1 detener
-.\scripts\seguro\docker\phonebox.ps1 autoinicio  # opcional: al entrar en Windows (-Quitar lo desactiva)
+.\scripts\seguro\phonebox.ps1 iniciar     # con -Modo docker o -Modo wsl eliges tú
+.\scripts\seguro\phonebox.ps1 ajustes     # abre la página de ajustes
+.\scripts\seguro\phonebox.ps1 estado      # agente, datos y tablet
+.\scripts\seguro\phonebox.ps1 detener
+.\scripts\seguro\phonebox.ps1 autoinicio  # opcional: al entrar en Windows (-Quitar lo desactiva)
 ```
 
-Si pasas el PC del cable al Wi-Fi (o al revés), vuelve a ejecutar `iniciar`: la tablet guarda las dos direcciones y se
-reconecta sola. Windows trata cada conexión como una red distinta, así que marca las dos como privadas. Si el router le
+Si pasas el PC del cable al Wi-Fi (o al revés), en WSL no hay que hacer nada; en Docker, vuelve a ejecutar `iniciar`. La
+tablet guarda las dos direcciones y se reconecta sola. Windows trata cada conexión como una red distinta, así que marca las dos como privadas. Si el router le
 da a tu PC una dirección nueva, activa la búsqueda automática en el diálogo de Wi-Fi de la tablet o vuelve a emparejarla.
-Después de cambiar el código, usa `iniciar -Reconstruir`.
+Después de cambiar el código, usa `iniciar -Reconstruir`; en WSL compila con el SDK de .NET 10, sin Docker.
 
 Probado en una Galaxy Tab A 2016 (SM-T280, Android 5.1.1, WebView 95). En Android anterior a 7.1.1 la tablet no puede
 consultar el clima directamente, así que en este modo se lo pide al agente.
 
-### Qué puede hacer el contenedor
+### Qué puede hacer el agente en WSL
+
+- Corre con el usuario `app`, sin privilegios y sin poder obtenerlos. No ve el disco `C:` ni puede abrir programas de
+  Windows, y las carpetas que WSL comparte entre distribuciones (con conexiones hacia Docker y Windows) están vacías para él.
+- Sus dos puertos solo existen en `127.0.0.1`. A la tablet la lleva un puente (`puente.ps1`) que escucha en el 8766 de tu red
+  local, solo si Windows la tiene como privada, y pasa los datos cifrados sin poder leerlos.
+- Comparte la red interna de WSL con las demás distribuciones: es la única diferencia de aislamiento con Docker.
+- Los ajustes y las claves están dentro de la distribución `phonebox-seguro`, en `/datos`. Cada modo tiene los suyos: lo que
+  cambies en uno no pasa al otro.
+
+### Qué puede hacer el contenedor de Docker
 
 - La página de ajustes se publica solo en `127.0.0.1` y sigue pidiendo la clave local. El puerto de la tablet (8766) se
   publica solo en la dirección de tu red local, cifrado y con la clave del emparejamiento.
@@ -120,13 +150,13 @@ consultar el clima directamente, así que en este modo se lo pide al agente.
    Depuración USB**.
 2. Conéctala al PC con un cable de datos y acepta el aviso **solo para tu PC**.
 3. Ejecuta `.\scripts\seguro\build.ps1 -InstalarApp`, que compila e instala. Si ya compilaste el APK, basta con
-   `.\scripts\seguro\docker\phonebox.ps1 instalar-app`.
+   `.\scripts\seguro\phonebox.ps1 instalar-app`.
 
 Si la tablet tiene otros usos (cuentas personales, banco), es mejor emparejarla por Wi-Fi y desactivar la depuración
 USB después: la depuración USB le da a la computadora control total de la tablet.
 
 Si la cámara de la tablet no abre el QR de emparejamiento (`phonebox://pair`), conéctala por USB una vez con el Wi-Fi
-del agente activado: el emparejamiento por Wi-Fi se configura solo. Con el agente en Docker, usa `phonebox.ps1 emparejar`.
+del agente activado: el emparejamiento por Wi-Fi se configura solo. Con el agente en WSL o Docker, usa `phonebox.ps1 emparejar`.
 
 ## Dedicar la tablet solo a PhoneBox
 
@@ -145,8 +175,8 @@ del agente activado: el emparejamiento por Wi-Fi se configura solo. Con el agent
 
 ## Uso seguro
 
-- Abre los ajustes desde el icono de la bandeja; con Docker, con `phonebox.ps1 ajustes`. Si escribes `127.0.0.1:8765` a
-  mano, la página te pedirá la clave de `%APPDATA%\PhoneBox\local-key.txt` (con Docker, está dentro del contenedor).
+- Abre los ajustes desde el icono de la bandeja; con WSL o Docker, con `phonebox.ps1 ajustes`. Si escribes `127.0.0.1:8765` a
+  mano, la página te pedirá la clave de `%APPDATA%\PhoneBox\local-key.txt` (con WSL o Docker, está dentro de la distribución o del contenedor).
 - Activa el Wi-Fi del agente solo en tu red de casa.
 - Si activas las aprobaciones de Claude Code desde la tablet, pon bloqueo de pantalla en la tablet.
 - En una tablet con Android 9 o anterior sin actualizaciones, úsala solo como panel.
@@ -168,14 +198,15 @@ Seguro», corre las pruebas y vuelve a compilar.
 ## Desinstalar
 
 - Tablet: desinstala la app y desactiva la depuración USB (y «Revocar autorizaciones de depuración USB»).
-- PC, con Docker (el último paso, en PowerShell como administrador):
+- PC, con WSL o Docker (el último paso, en PowerShell como administrador). Borra también los ajustes y el emparejamiento:
 
   ```powershell
-  .\scripts\seguro\docker\phonebox.ps1 autoinicio -Quitar
-  .\scripts\seguro\docker\phonebox.ps1 detener
+  .\scripts\seguro\phonebox.ps1 autoinicio -Quitar
+  .\scripts\seguro\phonebox.ps1 detener
+  wsl --unregister phonebox-seguro
   docker volume rm phonebox-seguro-datos
   docker rmi phonebox-seguro
-  .\scripts\seguro\docker\abrir-puerto.ps1 -Quitar
+  .\scripts\seguro\abrir-puerto.ps1 -Quitar
   ```
 
 - PC, con el agente nativo: `.\scripts\uninstall.ps1 -Purge` borra el agente, sus ajustes y el registro.

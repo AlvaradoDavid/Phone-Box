@@ -57,7 +57,8 @@ W.lyrics = {
     const wq = 'widget=' + encodeURIComponent(`${page.id}/${w.id}`);
     const list = h('div', 'ly-list');
     const note = h('div', 'ly-note');
-    box.append(h('div', 'w-title', o.title || t('w.lyrics.title')), list, note, h('div', 'ly-credit', 'LRCLIB'));
+    const title = h('div', 'w-title', o.title || t('w.lyrics.title'));
+    box.append(title, list, note, h('div', 'ly-credit', 'LRCLIB'));
     const offset = Math.max(-5000, Math.min(5000, Number(o.offset) || 0)); // ms: a positive value shows the lines earlier
     const perPlayer = parsePlayerOffsets(o.playerOffsets); // a lead that depends on the player (Apple Music needs one, others don't)
     const plainToo = o.plain !== false;
@@ -69,6 +70,8 @@ W.lyrics = {
     const asPage = (texts) => texts.map((l) => h('div', 'ly-line' + (l.trim() ? '' : ' gap'), l.trim() || ' '));
     const paint = () => {
       rows = []; shown = -2; timedShown = null; seekable = null;
+      // PhoneBox Seguro: the song's name, unless the widget has a title of its own
+      if (!o.title) title.textContent = (track && o.lookup === true && [media.title, media.artist].filter(Boolean).join(' · ')) || t('w.lyrics.title');
       box.classList.remove('timed', 'plain');
       if (!track) { list.replaceChildren(); say(t('w.lyrics.idle')); return; }
       if (loading || !result) { list.replaceChildren(); say(t('w.lyrics.loading')); return; }
