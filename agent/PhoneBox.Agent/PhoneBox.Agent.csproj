@@ -60,6 +60,7 @@
     <EmbeddedResource Include="config.default.json" LogicalName="config.default.json" />
     <EmbeddedResource Include="config.default.linux.json" LogicalName="config.default.linux.json" />
     <EmbeddedResource Include="config.default.macos.json" LogicalName="config.default.macos.json" />
+    <EmbeddedResource Include="config.default.docker.json" LogicalName="config.default.docker.json" />
     <EmbeddedResource Include="phonebox.ico" LogicalName="phonebox.ico" />
     <EmbeddedResource Include="Unix/notifier.swift" LogicalName="notifier.swift" />
     <EmbeddedResource Include="settings.html" LogicalName="settings.html" />

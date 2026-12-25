@@ -80,7 +80,7 @@ public static class AppPaths
     {
         if (File.Exists(ConfigPath)) return;
         Directory.CreateDirectory(ConfigDir);
-        var name = OperatingSystem.IsMacOS() ? "config.default.macos.json" : OperatingSystem.IsLinux() ? "config.default.linux.json" : "config.default.json";
+        var name = ContainerMode.On ? "config.default.docker.json" : OperatingSystem.IsMacOS() ? "config.default.macos.json" : OperatingSystem.IsLinux() ? "config.default.linux.json" : "config.default.json";
         using var src = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)!;
         using var dst = CreatePrivate(ConfigPath);
         src.CopyTo(dst);

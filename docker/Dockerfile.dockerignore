@@ -1,0 +1,6 @@
+# solo entra lo que compila el agente
+*
+!agent/PhoneBox.Agent
+!android/app/src/main/assets/www
+**/bin
+**/obj

@@ -99,6 +99,8 @@ public static class Lan
     /// <summary>Addresses the phone can try: private LAN IPv4 addresses first, then Tailscale (100.64.0.0/10).</summary>
     public static IReadOnlyList<string> Addresses()
     {
+        // PhoneBox Seguro: in a container the adapters below are Docker's, so the start script says where the phone can reach it
+        if (ContainerMode.Advertised(Environment.GetEnvironmentVariable(ContainerMode.AdvertiseVariable)) is { Count: > 0 } advertised) return advertised;
         var lan = new List<string>();
         var tailscale = new List<string>();
         foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())

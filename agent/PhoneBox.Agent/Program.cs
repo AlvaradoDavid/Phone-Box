@@ -23,7 +23,8 @@ if (args.Contains("--print-install-dir"))
 
 // Single instance: a second launch opens the running instance's settings page and exits.
 // After a restart the previous instance may still be shutting down, so wait for it briefly.
-var single = new Mutex(false, endpoint.MutexName);
+// PhoneBox Seguro: a container has one agent by its name, and its read-only file system has no place for a named mutex
+var single = ContainerMode.On ? new Mutex(false) : new Mutex(false, endpoint.MutexName);
 var waitMs = args.Contains("--restart") ? 15_000 : 0;
 bool firstInstance;
 try { firstInstance = single.WaitOne(waitMs); }
@@ -67,7 +68,7 @@ builder.WebHost.ConfigureKestrel(k =>
     // a dictation travels in the query (the phone's transport sends no request bodies): 1000 characters of any script,
     // percent-encoded, fit in 16 KB
     k.Limits.MaxRequestLineSize = 16 * 1024;
-    k.Listen(IPAddress.Loopback, Port);
+    k.Listen(ContainerMode.LocalBind(ContainerMode.On), Port); // PhoneBox Seguro: see ContainerMode for the container
     // USB: the end of the phone's adb reverse tunnel, on a port of its own, over TLS the app pins, with the app's key
     k.Listen(IPAddress.Loopback, usb.Port, l => l.UseHttps(usbCert));
     // Wi-Fi / Tailscale: HTTPS with a pinned self-signed certificate, token required (see Lan.cs).
@@ -327,6 +328,7 @@ app.Use(gate.InvokeAsync);
 // PhoneBox Seguro: the browser's way in to the local port (see LocalAuth). A one-time link from the tray, or the key
 // pasted on the page the port shows without it, leaves an HttpOnly cookie; scripts send the key in a header instead.
 LocalAuth.Map(app);
+if (ContainerMode.On) HostMetrics.Map(app);
 
 app.Map("/api/trackpad", TrackpadHandler.HandleEndpoint);
 
@@ -1400,7 +1402,7 @@ single.ReleaseMutex();
 single.Dispose();
 if (AppRestart.Requested && (AppRestart.Executable ?? Environment.ProcessPath) is { } exe)
 {
-    if (AppRestart.ServiceManaged(Environment.GetEnvironmentVariable, Environment.ProcessId, AppRestart.ParentName)) Environment.ExitCode = AppRestart.ServiceRestartCode;
+    if (ContainerMode.On /* Docker starts it again */ || AppRestart.ServiceManaged(Environment.GetEnvironmentVariable, Environment.ProcessId, AppRestart.ParentName)) Environment.ExitCode = AppRestart.ServiceRestartCode;
     else System.Diagnostics.Process.Start(AppRestart.StartInfo(exe, args));
 }
 

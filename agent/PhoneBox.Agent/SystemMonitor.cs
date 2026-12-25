@@ -55,8 +55,28 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
     internal void PublishSample(PcSnapshot sample) =>
         _snap = sample with { Seq = ++_seq, RunId = _runId };
 
+    // PhoneBox Seguro, in a container: the samples come from the computer (see HostMetrics), nothing is measured here
+    private readonly Lock _hostLock = new();
+    private long _hostAt;
+
+    internal void PublishHostSample(PcSnapshot sample)
+    {
+        lock (_hostLock) { _hostAt = Environment.TickCount64; PublishSample(sample); }
+    }
+
+    /// <summary>Forgets a host sample that is too old, so a stopped script leaves no frozen numbers on the panel.</summary>
+    internal void ExpireHostSample(long nowTicks)
+    {
+        lock (_hostLock) if (_snap is not null && nowTicks - _hostAt > HostMetrics.StaleMs) _snap = null;
+    }
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
+        if (ContainerMode.On)
+        {
+            while (!ct.IsCancellationRequested) { await Task.Delay(1000, ct); ExpireHostSample(Environment.TickCount64); }
+            return;
+        }
         _ = Task.Run(() => GpuLoop(ct), ct);
         _ = Task.Run(() => CpuTempLoop(ct), ct);
 

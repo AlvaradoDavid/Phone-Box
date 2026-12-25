@@ -50,6 +50,7 @@ public sealed class SeguroTests : IAsyncLifetime
         builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, _local));
         builder.Services.AddSingleton(_store!);
         builder.Services.AddSingleton(_auth!);
+        builder.Services.AddSingleton<SystemMonitor>(); // not started: it only holds the host's samples
         var app = builder.Build();
         string[] origins = [$"http://127.0.0.1:{_local}", $"http://localhost:{_local}"];
         var gate = new RequestGate(_local, origins, new UsbLink(UsbLink.FreeLoopbackPort(), "pin"), null, _store!, _ => false,
@@ -57,6 +58,7 @@ public sealed class SeguroTests : IAsyncLifetime
         app.UseRouting();
         app.Use(gate.InvokeAsync);
         LocalAuth.Map(app);
+        HostMetrics.Map(app);
         app.MapGet("/", () => Results.Text("the settings page"));
         app.MapGet("/api/settings", () => Results.Json(new { ok = true }));
         app.MapPut("/api/settings", () => { Interlocked.Increment(ref _settingsWrites); return Results.Ok(); });
@@ -263,6 +265,90 @@ public sealed class SeguroTests : IAsyncLifetime
         var cfgPath = Path.Combine(_root, "old.json");
         File.WriteAllText(cfgPath, """{"claude":{"timeoutSec":90}}""");
         Assert.False(new ConfigStore(cfgPath).Get().Claude.QuotaFromSignIn);
+    }
+
+    // ---- the agent in a container ----
+
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("192.168.1.20", "192.168.1.20")]
+    [InlineData(" 10.0.0.5 , 100.64.0.7,192.168.1.2,10.0.0.5", "10.0.0.5,100.64.0.7,192.168.1.2")]
+    [InlineData("8.8.8.8,172.32.0.1,example.com,fe80::1,192.168.1,127.0.0.1,0.0.0.0", "")] // only what the app accepts in a link
+    public void TheAdvertisedAddressesAreLocalOnes(string? value, string expected) =>
+        Assert.Equal(expected, string.Join(",", ContainerMode.Advertised(value)));
+
+    [Fact]
+    public void OnlyAContainerOpensTheLocalPortBeyondLoopback()
+    {
+        Assert.False(ContainerMode.On); // the tests, like an agent installed on a computer
+        Assert.Equal(IPAddress.Loopback, ContainerMode.LocalBind(false));
+        Assert.Equal(IPAddress.Any, ContainerMode.LocalBind(true));
+    }
+
+    [Fact]
+    public void HostMetricsAreKeptInsideTheirRanges()
+    {
+        var snap = HostMetrics.ToSnapshot(new HostMetrics.Sample(Cpu: 131.4, CpuTemp: 900, CpuName: "Intel\n" + new string('x', 200),
+            RamUsedGb: 13.256, RamTotalGb: 15.7, NetDownBps: -5, NetUpBps: double.NaN, UptimeSec: 60.4,
+            Disks: [new("C:", 900, 476.3), new("D:", 1, 0), null, new(null, 1, 2)],
+            Gpus: [new("RTX", 71, 43, 2.14, null, 0.4, 6, null, 210, "595.97"), null]));
+        Assert.Equal(100, snap.Cpu);
+        Assert.Null(snap.CpuTemp);
+        Assert.Equal(80, snap.CpuName.Length);
+        Assert.DoesNotContain('\n', snap.CpuName);
+        Assert.Equal((13.26, 15.7), (snap.RamUsedGb, snap.RamTotalGb));
+        Assert.Equal((0d, 0d), (snap.NetDownBps, snap.NetUpBps));
+        Assert.Equal([new DiskInfo("C:", 476.3, 476.3), new DiskInfo("?", 1, 2)], snap.Disks);
+        Assert.Equal(("RTX", 71d), (snap.Gpu!.Name, snap.Gpu.Util));
+        Assert.Single(snap.Gpus!);
+    }
+
+    [Fact]
+    public void AnOldHostSampleIsForgotten()
+    {
+        var monitor = new SystemMonitor(NullLogger<SystemMonitor>.Instance);
+        monitor.PublishHostSample(HostMetrics.ToSnapshot(new HostMetrics.Sample(12, null, "CPU", 1, 2, 0, 0, 1, null, null)));
+        monitor.ExpireHostSample(Environment.TickCount64);
+        Assert.Equal(12, monitor.Snapshot()!.Cpu);
+        monitor.ExpireHostSample(Environment.TickCount64 + HostMetrics.StaleMs + 1000);
+        Assert.Null(monitor.Snapshot());
+    }
+
+    [Fact]
+    public async Task HostMetricsNeedTheKeyAndReachTheWidgets()
+    {
+        static HttpContent Json(string text) => new StringContent(text, System.Text.Encoding.UTF8, "application/json");
+        using var none = await Send(HttpMethod.Post, HostMetrics.Endpoint, body: Json("""{"cpu":50}"""));
+        Assert.Equal(HttpStatusCode.Unauthorized, none.StatusCode);
+        var monitor = _app!.Services.GetRequiredService<SystemMonitor>();
+        Assert.Null(monitor.Snapshot());
+
+        using var ok = await Send(HttpMethod.Post, HostMetrics.Endpoint, header: _auth!.Key,
+            body: Json("""{"cpu":33,"cpuName":"i7","ramUsedGb":12.7,"ramTotalGb":15.7,"disks":[{"name":"C:","usedGb":300,"totalGb":476}],"gpus":[{"name":"RTX 4050","util":76}]}"""));
+        Assert.Equal(HttpStatusCode.NoContent, ok.StatusCode);
+        Assert.Equal((33d, 12.7, 76d), (monitor.Snapshot()!.Cpu, monitor.Snapshot()!.RamUsedGb, monitor.Snapshot()!.Gpu!.Util));
+
+        foreach (var bad in new[] { "not json", "null", "[1]", """{"cpu":"x"}""", "{\"cpuName\":\"" + new string('x', 40_000) + "\"}" })
+        {
+            using var res = await Send(HttpMethod.Post, HostMetrics.Endpoint, header: _auth.Key, body: Json(bad));
+            Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        }
+        Assert.Equal(33, monitor.Snapshot()!.Cpu);
+    }
+
+    [Fact]
+    public void TheContainerSettingsTurnWiFiOnAndKeepOnlyWidgetsThatWorkThere()
+    {
+        var path = Path.Combine(_root, "docker.json");
+        using (var src = typeof(ConfigStore).Assembly.GetManifestResourceStream("config.default.docker.json")!)
+        using (var dst = File.Create(path)) src.CopyTo(dst);
+        var cfg = new ConfigStore(path).Get();
+        Assert.True(cfg.Lan.Enabled);
+        Assert.False(cfg.Claude.QuotaFromSignIn);
+        Assert.Equal(3, cfg.Pages.Count);
+        Assert.Equal(["Home", "System", "Focus"], cfg.Pages.Select(p => p.Title));
+        Assert.Equal("", cfg.Ping.Host ?? ""); // the image has no ping program
+        Assert.Equal(["clock", "forecast", "stat", "stat", "stat", "stat"], cfg.Pages[0].Widgets.Select(w => w.Type));
     }
 
     private sealed class CountingHandler : HttpMessageHandler

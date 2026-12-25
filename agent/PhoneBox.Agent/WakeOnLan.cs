@@ -163,7 +163,7 @@ public static class WakeOnLan
     }
 
     /// <summary>This computer's own MACs, formatted, for the phone: wired adapters first, no duplicates, at most 4.</summary>
-    public static IReadOnlyList<string> LocalMacs() => LocalMacs(EligibleNics());
+    public static IReadOnlyList<string> LocalMacs() => ContainerMode.On ? [] : LocalMacs(EligibleNics()); // a container's adapter wakes nothing
 
     internal static IReadOnlyList<string> LocalMacs(IEnumerable<LanNic> nics) =>
         nics.OrderByDescending(n => n.Wired).Select(n => FormatMac(n.Mac)).Distinct().Take(MaxReportedMacs).ToList();

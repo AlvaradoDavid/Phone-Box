@@ -2805,7 +2805,7 @@ async function pairOverWifi() {
       // PhoneBox Seguro: no download QR (it pointed at upstream's APK on GitHub); the app is the one built from this source
       h('div', { class: 'pair-qr' },
         h('b', {}, t('s.wifi.step1')),
-        h('small', { class: 'hint' }, 'Instala en la tablet el PhoneBox.apk que compilaste (está junto al agente): por USB con «Instalar la app del teléfono» o copiando el archivo. No descargues el APK oficial.')),
+        h('small', { class: 'hint' }, 'Instala en la tablet el PhoneBox.apk que compilaste (está junto al agente): por USB (con Docker, «phonebox.ps1 instalar-app») o copiando el archivo. No descargues el APK oficial.')),
       pairBox),
     h('p', { class: 'hint', style: 'margin:0' }, r.hosts.length
       ? t('s.pair.hosts', { hosts: r.hosts.join(', '), port: r.port })

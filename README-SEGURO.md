@@ -38,11 +38,12 @@ acepta actualizaciones de la app firmadas con la misma clave.
 Si Windows tiene **Smart App Control** activado, no deja ejecutar el agente compilado. Tampoco deja ejecutar el
 agente oficial, porque ninguno está firmado por una autoridad reconocida. No lo desactives. Las salidas son:
 
-1. **Firmar el agente** con un certificado de firma de código de una autoridad reconocida por Windows. Un certificado
+1. **Usar el agente en Docker**, en este mismo PC. Es gratis y es lo que explica la sección siguiente.
+2. **Firmar el agente** con un certificado de firma de código de una autoridad reconocida por Windows. Un certificado
    autofirmado no sirve. La firma gratuita de SignPath Foundation no está disponible para esta versión: sus
    [condiciones](https://signpath.org/terms) solo permiten firmar un fork si el proyecto original publica versiones
    firmadas, y PhoneBox todavía no lo hace.
-2. **Ejecutar el agente en otra computadora** sin Smart App Control (Linux, macOS o Windows sin esa protección). La
+3. **Ejecutar el agente en otra computadora** sin Smart App Control (Linux, macOS o Windows sin esa protección). La
    tablet mostrará los datos de esa máquina.
 
 Por la misma razón, las pruebas del agente se corren en un contenedor Linux de Docker (con Docker Desktop abierto):
@@ -51,22 +52,77 @@ Por la misma razón, las pruebas del agente se corren en un contenedor Linux de 
 .\scripts\seguro\test-docker.ps1
 ```
 
+## Usarlo con Docker
+
+El agente corre en un contenedor Linux y un script de PowerShell le envía la CPU, la RAM, la GPU NVIDIA, los discos y la
+red de Windows. La tablet se conecta por Wi-Fi.
+
+| Funciona | No funciona en este modo |
+|---|---|
+| Reloj, clima, pronóstico, calendarios, notas, temporizadores, noticias, webhooks, Home Assistant | Música, volumen, atajos, teclas, trackpad y micrófono |
+| CPU, RAM, GPU NVIDIA, discos y red de Windows | Temperatura de la CPU, procesos, ping, Discord, OBS y Steam local |
+| Página de ajustes y editor de páginas | Conexión de la tablet por USB; sesiones y cuotas de Claude Code o Codex |
+
+### La primera vez
+
+1. Comprueba que tu red de casa esté marcada como **privada** (Configuración › Red e Internet › Propiedades de la
+   conexión). El script se niega a abrir el puerto en una red pública.
+2. Abre el puerto para la tablet. Necesita PowerShell **como administrador** y crea una sola regla: TCP 8766, solo en
+   redes privadas y solo para tu misma red.
+
+   ```powershell
+   .\scripts\seguro\docker\abrir-puerto.ps1
+   ```
+
+3. Arranca. La primera vez construye la imagen y tarda unos minutos; al terminar abre los ajustes.
+
+   ```powershell
+   .\scripts\seguro\docker\phonebox.ps1 iniciar
+   ```
+
+4. Instala la app en la tablet ([más abajo](#instalar-la-app-en-la-tablet)).
+5. En los ajustes, **General › Emparejar un teléfono por Wi-Fi**, y escanea el QR. Si la cámara no lo abre, conecta la
+   tablet por USB y ejecuta `phonebox.ps1 emparejar`. Acepta solo si el código coincide.
+
+### Cada día
+
+```powershell
+.\scripts\seguro\docker\phonebox.ps1 iniciar     # arranca también Docker Desktop si está cerrado
+.\scripts\seguro\docker\phonebox.ps1 ajustes     # abre la página de ajustes
+.\scripts\seguro\docker\phonebox.ps1 estado      # agente, datos y tablet
+.\scripts\seguro\docker\phonebox.ps1 detener
+.\scripts\seguro\docker\phonebox.ps1 autoinicio  # opcional: al entrar en Windows (-Quitar lo desactiva)
+```
+
+Si cambia la dirección de tu PC, vuelve a ejecutar `iniciar`. La tablet la encuentra sola si activas la búsqueda
+automática en su diálogo de Wi-Fi; si no, vuelve a emparejarla. Después de cambiar el código, usa `iniciar -Reconstruir`.
+
+### Qué puede hacer el contenedor
+
+- La página de ajustes se publica solo en `127.0.0.1` y sigue pidiendo la clave local. El puerto de la tablet (8766) se
+  publica solo en la dirección de tu red local, cifrado y con la clave del emparejamiento.
+- Corre sin usuario administrador, sin privilegios, con el sistema de archivos en solo lectura y en una red de Docker
+  propia. No ve tus archivos de Windows ni tu sesión de Claude Code.
+- Los ajustes y las claves están en el volumen `phonebox-seguro-datos`. Para borrarlo todo: `phonebox.ps1 detener` y
+  `docker volume rm phonebox-seguro-datos`.
+
 ## Instalar la app en la tablet
 
 1. En la tablet: **Ajustes › Acerca de › Número de compilación** (toca 7 veces), luego **Opciones de desarrollador ›
    Depuración USB**.
 2. Conéctala al PC con un cable de datos y acepta el aviso **solo para tu PC**.
-3. Ejecuta `.\scripts\seguro\build.ps1 -InstalarApp`.
+3. Ejecuta `.\scripts\seguro\build.ps1 -InstalarApp`, que compila e instala. Si ya compilaste el APK, basta con
+   `.\scripts\seguro\docker\phonebox.ps1 instalar-app`.
 
 Si la tablet tiene otros usos (cuentas personales, banco), es mejor emparejarla por Wi-Fi y desactivar la depuración
 USB después: la depuración USB le da a la computadora control total de la tablet.
 
 Si la cámara de la tablet no abre el QR de emparejamiento (`phonebox://pair`), conéctala por USB una vez con el Wi-Fi
-del agente activado: el emparejamiento por Wi-Fi se configura solo.
+del agente activado: el emparejamiento por Wi-Fi se configura solo. Con el agente en Docker, usa `phonebox.ps1 emparejar`.
 
 ## Uso seguro
 
-- Abre los ajustes desde el icono de la bandeja. Si escribes `127.0.0.1:8765` a mano, la página te pedirá la clave
+- Abre los ajustes desde el icono de la bandeja (con Docker, `phonebox.ps1 ajustes`). Si escribes `127.0.0.1:8765` a mano, la página te pedirá la clave
   de `%APPDATA%\PhoneBox\local-key.txt`.
 - Activa el Wi-Fi del agente solo en tu red de casa.
 - Si activas las aprobaciones de Claude Code desde la tablet, pon bloqueo de pantalla en la tablet.
