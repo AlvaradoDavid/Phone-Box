@@ -104,6 +104,8 @@ Los cambios en archivos del original están marcados con «PhoneBox Seguro» en 
 
 ## Límites y pendientes
 
+- **Siguiente paso propuesto:** correr el agente en WSL, sin Docker Desktop, para ahorrar unos 800 MB de memoria. Se comprobó
+  que es posible; el plan y lo que falta están en [MODO-WSL.md](MODO-WSL.md).
 - La auditoría fue dirigida a las zonas de riesgo; no se leyó todo el código del original.
 - Esta versión no recibe sola las correcciones del original, que ya va por la v0.12.0 (21 de diciembre de 2026). Conviene
   revisar de vez en cuando si alguna es de seguridad: ver «Traer cambios del original» en la guía.
