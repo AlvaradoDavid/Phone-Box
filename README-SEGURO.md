@@ -4,7 +4,10 @@ Versión propia de [PhoneBox](https://github.com/ersinkoc/phonebox) (licencia MI
 auditado `546f282` (v0.10.1, 30 de noviembre de 2026). Convierte una tablet o un teléfono Android viejo en un panel
 para tu computadora, igual que el original, pero corrige los riesgos que encontramos en la auditoría.
 
-La rama de trabajo es `seguro`. El original sigue disponible como el remoto `upstream`.
+La rama de trabajo es `seguro`. El original se puede añadir como el remoto `upstream` para comparar o traer cambios.
+
+**¿Tienes Windows 11 con Smart App Control?** Ve directo a [Usarlo con Docker](#usarlo-con-docker). La historia del
+proyecto, las decisiones y lo que falta por probar están en [docs/seguro/PROYECTO.md](docs/seguro/PROYECTO.md).
 
 ## Qué cambia frente al original
 
@@ -125,10 +128,25 @@ USB después: la depuración USB le da a la computadora control total de la tabl
 Si la cámara de la tablet no abre el QR de emparejamiento (`phonebox://pair`), conéctala por USB una vez con el Wi-Fi
 del agente activado: el emparejamiento por Wi-Fi se configura solo. Con el agente en Docker, usa `phonebox.ps1 emparejar`.
 
+## Dedicar la tablet solo a PhoneBox
+
+- **Pantalla de inicio:** en los ajustes, activa «Usa el panel como pantalla de inicio del teléfono» y elige PhoneBox
+  cuando la tablet pregunte. Así el panel se abre al encenderla. Si tiene patrón o PIN, aparece después de desbloquearla.
+- **Tablet lenta:** con el cable USB conectado, este script quita las animaciones y detiene las apps que el panel no
+  usa. No borra ni desinstala nada. Está pensado para la SM-T280 con Android 5.1; en ella bajó la memoria en uso de 578 a
+  483 MB. Algunas apps vuelven al reiniciar, así que hay que repetirlo.
+
+  ```powershell
+  .\scripts\seguro\tablet.ps1 optimizar   # restaurar: devuelve las animaciones; estado: solo mira
+  ```
+
+- **Corriente:** el panel mantiene la pantalla encendida y el puerto USB de un PC puede no bastar para cargarla. Usa un
+  cargador de pared.
+
 ## Uso seguro
 
-- Abre los ajustes desde el icono de la bandeja (con Docker, `phonebox.ps1 ajustes`). Si escribes `127.0.0.1:8765` a mano, la página te pedirá la clave
-  de `%APPDATA%\PhoneBox\local-key.txt`.
+- Abre los ajustes desde el icono de la bandeja; con Docker, con `phonebox.ps1 ajustes`. Si escribes `127.0.0.1:8765` a
+  mano, la página te pedirá la clave de `%APPDATA%\PhoneBox\local-key.txt` (con Docker, está dentro del contenedor).
 - Activa el Wi-Fi del agente solo en tu red de casa.
 - Si activas las aprobaciones de Claude Code desde la tablet, pon bloqueo de pantalla en la tablet.
 - En una tablet con Android 9 o anterior sin actualizaciones, úsala solo como panel.
@@ -138,6 +156,7 @@ del agente activado: el emparejamiento por Wi-Fi se configura solo. Con el agent
 No hay actualizaciones automáticas. Para incorporar mejoras del original, revísalas antes:
 
 ```powershell
+git remote add upstream https://github.com/ersinkoc/phonebox.git   # solo la primera vez
 git fetch upstream
 git log --oneline seguro..upstream/main
 git diff seguro...upstream/main -- agent android
@@ -149,4 +168,14 @@ Seguro», corre las pruebas y vuelve a compilar.
 ## Desinstalar
 
 - Tablet: desinstala la app y desactiva la depuración USB (y «Revocar autorizaciones de depuración USB»).
-- PC: `.\scripts\uninstall.ps1 -Purge` borra el agente, sus ajustes y el registro.
+- PC, con Docker (el último paso, en PowerShell como administrador):
+
+  ```powershell
+  .\scripts\seguro\docker\phonebox.ps1 autoinicio -Quitar
+  .\scripts\seguro\docker\phonebox.ps1 detener
+  docker volume rm phonebox-seguro-datos
+  docker rmi phonebox-seguro
+  .\scripts\seguro\docker\abrir-puerto.ps1 -Quitar
+  ```
+
+- PC, con el agente nativo: `.\scripts\uninstall.ps1 -Purge` borra el agente, sus ajustes y el registro.
