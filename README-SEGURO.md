@@ -94,8 +94,13 @@ red de Windows. La tablet se conecta por Wi-Fi.
 .\scripts\seguro\docker\phonebox.ps1 autoinicio  # opcional: al entrar en Windows (-Quitar lo desactiva)
 ```
 
-Si cambia la dirección de tu PC, vuelve a ejecutar `iniciar`. La tablet la encuentra sola si activas la búsqueda
-automática en su diálogo de Wi-Fi; si no, vuelve a emparejarla. Después de cambiar el código, usa `iniciar -Reconstruir`.
+Si pasas el PC del cable al Wi-Fi (o al revés), vuelve a ejecutar `iniciar`: la tablet guarda las dos direcciones y se
+reconecta sola. Windows trata cada conexión como una red distinta, así que marca las dos como privadas. Si el router le
+da a tu PC una dirección nueva, activa la búsqueda automática en el diálogo de Wi-Fi de la tablet o vuelve a emparejarla.
+Después de cambiar el código, usa `iniciar -Reconstruir`.
+
+Probado en una Galaxy Tab A 2016 (SM-T280, Android 5.1.1, WebView 95). En Android anterior a 7.1.1 la tablet no puede
+consultar el clima directamente, así que en este modo se lo pide al agente.
 
 ### Qué puede hacer el contenedor
 

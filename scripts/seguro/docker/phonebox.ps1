@@ -35,6 +35,7 @@ $ErrorActionPreference = 'Stop'
 $nombre = 'phonebox-seguro'
 $volumen = 'phonebox-seguro-datos'
 $raiz = Split-Path (Split-Path (Split-Path $PSScriptRoot))
+$privada = '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)' # direcciones de red local
 $accesoInicio = Join-Path ([Environment]::GetFolderPath('Startup')) 'PhoneBox Seguro.lnk'
 
 function Paso([string]$texto) { Write-Host "==> $texto" -ForegroundColor Cyan }
@@ -73,10 +74,19 @@ function Procesos-Metricas {
 }
 function Detener-Metricas { Procesos-Metricas | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }
 
+# Las direcciones del cable y del Wi-Fi, también la del que está desconectado: la tablet prueba todas, así que sigue
+# encontrando el PC cuando cambias de uno a otro
+function Direcciones([string]$principal) {
+    $otras = Get-NetAdapter -Physical -ErrorAction SilentlyContinue | ForEach-Object {
+        (Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).IPAddress
+    }
+    @(@($principal) + @($otras) | Where-Object { $_ -match $privada } | Select-Object -Unique -First 4) -join ','
+}
+
 function Red-Local {
     foreach ($c in Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' }) {
         foreach ($ip in $c.IPv4Address.IPAddress) {
-            if ($ip -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)') {
+            if ($ip -match $privada) {
                 $perfil = Get-NetConnectionProfile -InterfaceIndex $c.InterfaceIndex -ErrorAction SilentlyContinue
                 return [pscustomobject]@{ Ip = $ip; Red = $perfil.Name; Publica = "$($perfil.NetworkCategory)" -eq 'Public' }
             }
@@ -99,6 +109,7 @@ function Iniciar {
     # 10.0.2.2 es este PC visto desde el emulador, que entra por 127.0.0.1
     $red = if ($Emulador) { [pscustomobject]@{ Ip = '10.0.2.2'; Red = 'emulador'; Publica = $false } } else { Red-Local }
     $escucha = if ($Emulador) { '127.0.0.1' } else { $red.Ip }
+    $anuncio = if ($Emulador) { $red.Ip } else { Direcciones $red.Ip }
     if ($red.Publica -and -not $PermitirRedPublica) {
         throw ("Windows tiene «$($red.Red)» marcada como red pública. Si es la de tu casa, cámbiala a privada en Configuración > Red e Internet > " +
             'Propiedades de la conexión. En una red ajena no conviene abrir el puerto; si aun así quieres, usa -PermitirRedPublica.')
@@ -124,7 +135,7 @@ function Iniciar {
     $salida = Leer {
         docker run -d --name $nombre --hostname $env:COMPUTERNAME --network $nombre `
             -p '127.0.0.1:8765:8765' -p "${escucha}:8766:8766" `
-            -e "PHONEBOX_ADVERTISE=$($red.Ip)" -e "TZ=$ZonaHoraria" -v "${volumen}:/datos" `
+            -e "PHONEBOX_ADVERTISE=$anuncio" -e "TZ=$ZonaHoraria" -v "${volumen}:/datos" `
             --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 512m `
             --restart on-failure:5 $nombre
     }

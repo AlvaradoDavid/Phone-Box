@@ -75,7 +75,7 @@ async function panel(context, { old, appearance, size }) {
   await page.addInitScript((cfg) => {
     localStorage.setItem('cfg', cfg);
     localStorage.setItem('pb-demo-config', cfg);
-    sessionStorage.setItem('pb-wv-dismissed', '1');
+    localStorage.setItem('pb-wv-dismissed', (/Chrom(?:e|ium)\/(\d+)/.exec(navigator.userAgent) || [])[1] || '?');
     Math.random = () => 0.5;
   }, JSON.stringify(config(appearance)));
   if (old) {

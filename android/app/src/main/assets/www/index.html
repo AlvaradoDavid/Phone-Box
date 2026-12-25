@@ -105,12 +105,14 @@
     // The notice names Android System WebView and Chrome; the iOS shell's WebKit is part of the OS and can't be updated that way.
     if (window.__phoneboxIOS) return;
     if (window.CSS && typeof CSS.supports === 'function' && CSS.supports('font-size', '1cqw')) return;
-    try { if (sessionStorage.getItem('pb-wv-dismissed') === '1') return; } catch (_) {}
+    // PhoneBox Seguro: closed once, it stays closed until the WebView changes (Android 5 and 6 have no newer one to install)
+    var version = (/Chrom(?:e|ium)\/(\d+)/.exec(navigator.userAgent) || [])[1] || '?';
+    try { if (localStorage.getItem('pb-wv-dismissed') === version) return; } catch (_) {}
     el.hidden = false; el.style.display = 'flex';
     if (btn) btn.onclick = function (e) {
       e.stopPropagation();
       el.style.display = ''; el.hidden = true;
-      try { sessionStorage.setItem('pb-wv-dismissed', '1'); } catch (_) {}
+      try { localStorage.setItem('pb-wv-dismissed', version); } catch (_) {}
     };
   } catch (_) {}
 })();

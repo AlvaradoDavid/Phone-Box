@@ -285,6 +285,15 @@ public sealed class SeguroTests : IAsyncLifetime
         Assert.Equal(IPAddress.Any, ContainerMode.LocalBind(true));
     }
 
+    [Theory]
+    [InlineData(true, "GET", "/api/proxy", true)]
+    [InlineData(false, "GET", "/api/proxy", false)] // an installed agent keeps it for USB, like upstream
+    [InlineData(true, "POST", "/api/proxy", false)]
+    [InlineData(true, "GET", "/api/proxy/x", false)]
+    [InlineData(true, "GET", "/api/settings", false)]
+    public void OnlyAContainerServesThePublicFeedsOverWiFi(bool container, string method, string path, bool allowed) =>
+        Assert.Equal(allowed, ContainerMode.FeedsOverWifi(container, method, path));
+
     [Fact]
     public void HostMetricsAreKeptInsideTheirRanges()
     {

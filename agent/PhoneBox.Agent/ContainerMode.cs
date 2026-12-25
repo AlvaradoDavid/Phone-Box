@@ -31,6 +31,14 @@ internal static class ContainerMode
     public static IReadOnlyList<string> Advertised(string? value) =>
         (value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(IsLocalAddress).Distinct().Take(8).ToList();
 
+    /// <summary>
+    /// The feed proxy (weather, air quality and the other public feeds in <see cref="WidgetFeedProxy"/>) for a paired
+    /// phone over Wi-Fi. Upstream serves it only over USB, which a container does not have, and Android before 7.1.1
+    /// needs it: it does not trust the certificate authority of the weather service.
+    /// </summary>
+    public static bool FeedsOverWifi(bool container, string method, PathString path) =>
+        container && HttpMethods.IsGet(method) && path == "/api/proxy";
+
     private static bool IsLocalAddress(string text)
     {
         if (!IPAddress.TryParse(text, out var ip) || ip.AddressFamily != AddressFamily.InterNetwork || ip.ToString() != text) return false;
